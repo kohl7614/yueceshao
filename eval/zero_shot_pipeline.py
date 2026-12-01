@@ -97,6 +97,7 @@ class ZeroShotPipeline:
     ) -> None:
         if llm is None:
             from app.real_components import DEFAULT_CONFIG_PATH
+
             from eval.real_pipeline import _build_llm_for_eval
 
             # 与 RealPipeline 同口径：None 先归一到仓库根默认 config.json
