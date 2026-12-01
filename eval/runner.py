@@ -241,11 +241,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--pipeline",
-        choices=("null", "rules", "real"),
+        choices=("null", "rules", "real", "zero_shot"),
         default="null",
         help="被测管线：null=占位（链路验证）；rules=规则引擎基线"
              "（需根目录 config.json 指向数据仓）；real=完整真实管线"
-             "（真检索＋真规则＋真 LLM 蕴含复核，需索引/模型/qwen key 到位）",
+             "（真检索＋真规则＋真 LLM 蕴含复核，需索引/模型/qwen key 到位）；"
+             "zero_shot=通用大模型零样本基线（同引擎无库无规则，对照实验用）",
     )
     parser.add_argument(
         "--ablate-all",
@@ -286,6 +287,13 @@ def _build_pipeline(name: str) -> Pipeline:
             raise SystemExit(
                 f"--pipeline real 需要根目录 config.json 且索引/模型/数据仓可访问：{exc}"
             ) from exc
+    if name == "zero_shot":
+        from eval.zero_shot_pipeline import ZeroShotPipeline  # 局部 import：同上
+
+        try:
+            return ZeroShotPipeline()
+        except RuntimeError as exc:
+            raise SystemExit(f"--pipeline zero_shot 需要真实 LLM 装配到位：{exc}") from exc
     raise ValueError(f"未知管线：{name}")
 
 
