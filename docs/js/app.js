@@ -364,7 +364,7 @@
     s1.querySelector("h3").appendChild(el("span", "sec-no", "1"));
     s1.querySelector("h3").appendChild(document.createTextNode("适用政策清单"));
     s1.appendChild(el("p", "sec-note",
-      "按项目主题列出可能相关的政策文件与条款。时效状态取自知识库注册表（registry.json）与政策文件清单；「申报已截止」指文件载明的受理窗口已过，仅作参考。"));
+      "按项目主题列出可能相关的政策文件与条款。时效状态取自政策语料库登记信息与政策文件清单；「申报已截止」指文件载明的受理窗口已过，仅作参考。"));
     const policyList = el("ul", "policy-list");
     report.s1.forEach(function (p) {
       const item = el("li", "policy-item");
