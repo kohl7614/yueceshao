@@ -6,7 +6,7 @@
 再升级（R4 之后按真实流量决定）。
 
 IP 取自 ``request.client.host``：R4 部署在 nginx 后时须以
-``uvicorn --proxy-headers --forwarded-allow-from <nginx网段>`` 启动，
+``uvicorn --proxy-headers --forwarded-allow-ips <nginx网段>`` 启动，
 让 client.host 反映真实客户端 IP（XFF 由 uvicorn 在受信代理下解析）；
 直接暴露时即对端地址。
 """
