@@ -24,7 +24,7 @@ WorkingDirectory=/opt/yueceshao/yueceshao
 EnvironmentFile=/etc/yueceshao/yueceshao.env
 # --workers 1：见文件头「单进程约束」。--proxy-headers：nginx 反代下让
 # client.host 反映真实客户端 IP（限流按 IP 计数依赖此正确性）。
-ExecStart=/opt/yueceshao/venv/bin/python -m uvicorn app.real_main:create_real_app --factory --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-from 127.0.0.1
+ExecStart=/opt/yueceshao/venv/bin/python -m uvicorn app.real_main:create_real_app --factory --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips 127.0.0.1
 Restart=on-failure
 RestartSec=5
 # 冷启动加载 embedding＋重排模型与 BM25 构建需 30–90s（2C4G 更慢），期间
