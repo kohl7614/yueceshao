@@ -101,7 +101,7 @@ def test_response_schema_fields_complete() -> None:
     assert set(body) == {"pipeline", "report", "rendered_text", "degraded",
                          "attempts", "failed_sections", "disclaimer", "ai_generated",
                          "citations"}
-    # Mock 夹具命中也带 metadata → citations 非空（[C1]/[C2]，url 不硬造）
+    # Mock 夹具命中也带 metadata → 对照卡如实非空（[C1]/[C2]；url 不硬造）
     assert set(body["citations"]) >= {"[C1]", "[C2]"}
     assert "url" not in body["citations"]["[C1]"]
 
