@@ -874,8 +874,8 @@ class RealComponents:
         """
         return OrchestrationComponents(
             extract=_stage_wrapped("解析", self._extract),
-            retrieve=_stage_wrapped("检索", self.retrieve),
-            rule_scan=_stage_wrapped("规则扫描", self.rule_scan),
+            retrieve=_stage_wrapped("检索与规则比对", self.retrieve),
+            rule_scan=_stage_wrapped("检索与规则比对", self.rule_scan),
             entail_review=_stage_wrapped("蕴含复核", self._entail),
             generate=_stage_wrapped("生成与校验", self._generate),
             url_map=self.url_map or None,

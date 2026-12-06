@@ -34,8 +34,8 @@ def test_notify_stage_calls_listener_and_survives_errors() -> None:
     set_stage_listener(seen.append)
     try:
         _notify_stage("检索")
-        _notify_stage("规则扫描")
-        assert seen == ["检索", "规则扫描"]
+        _notify_stage("检索与规则比对")
+        assert seen == ["检索", "检索与规则比对"]
 
         def _boom(_stage: str) -> None:
             raise RuntimeError("listener 崩了")
@@ -45,7 +45,7 @@ def test_notify_stage_calls_listener_and_survives_errors() -> None:
     finally:
         set_stage_listener(None)
     _notify_stage("生成与校验")  # 清场后静默
-    assert seen == ["检索", "规则扫描"]
+    assert seen == ["检索", "检索与规则比对"]
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -101,7 +101,7 @@ def test_components_wrappers_report_stages() -> None:
         c = rc.components()
         # 规则扫描（合成规则库：零命中，确定性渲染）
         hits = c.rule_scan("某村道路硬化项目")
-        assert hits == () and seen[-1] == "规则扫描"
+        assert hits == () and seen[-1] == "检索与规则比对"
         # 解析（MockLLM）
         c.extract("某村道路硬化项目")
         assert seen[-1] == "解析"
