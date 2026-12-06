@@ -60,10 +60,62 @@
      检索与规则比对是并行两回调的合并标签，见该文件注释） */
   const STAGE_TEXT = {
     "解析": "正在解析项目描述…",
-    "检索与规则比对": "正在检索政策语料库并逐条比对负面清单（约 2–3 分钟，请耐心等待）…",
+    "检索与规则比对": "正在检索政策语料库并逐条比对负面清单…",
     "蕴含复核": "大模型正在复核候选禁止条款…",
     "生成与校验": "正在生成报告并逐条校验引用…",
   };
+  /* 真实阶段顺序（与服务端包装阶段一一对应；排队中全部置灰） */
+  const STAGE_ORDER = [
+    ["解析", "解析项目描述"],
+    ["检索与规则比对", "检索政策库 · 比对负面清单"],
+    ["蕴含复核", "大模型蕴含复核"],
+    ["生成与校验", "生成报告 · 校验引用"],
+  ];
+  /* 等待小知识：只讲可核对的事实与使用建议，不含任何编造数字 */
+  const WAIT_TIPS = [
+    "第二步「检索与规则比对」最花时间：系统要把你的描述与 40 条候选条款逐对精读比对——宁可多等一会儿，不可漏报一条。",
+    "常见负面清单情形包括：变相购置车辆与办公用房、公厕等人居设施重建设轻管护、资金挪用于偿还旧债或平衡预算、产业园重建设轻运营等。",
+    "报告里每条提示都标注依据文号＋条款号——收到报告后建议逐条点开「原文」核对。",
+    "提示分两级：「明确适用」由规则直接命中，「建议人工确认」由大模型语义复核产生——请把核对精力重点放在后者。",
+    "写好项目描述的诀窍：说清建设内容、数量、资金用途和实施方式。越具体，检索越准。",
+    "语料没覆盖的问题，粤策哨会如实标注「未覆盖」——宁可少报，绝不编造依据。",
+  ];
+  let tipIndex = -1;
+
+  function buildStepper() {
+    stageStepper.replaceChildren();
+    STAGE_ORDER.forEach(function (pair, idx) {
+      const li = el("li", "stage-step");
+      li.appendChild(el("span", "stage-dot", String(idx + 1)));
+      li.appendChild(el("span", "stage-label", pair[1]));
+      stageStepper.appendChild(li);
+    });
+  }
+
+  function markStage(currentStage, queued) {
+    const steps = stageStepper.querySelectorAll(".stage-step");
+    const activeIdx = queued ? -1 : STAGE_ORDER.findIndex(function (p) { return p[0] === currentStage; });
+    steps.forEach(function (li, idx) {
+      li.classList.toggle("is-done", activeIdx > idx || (activeIdx === -1 && false));
+      li.classList.toggle("is-active", idx === activeIdx);
+    });
+  }
+
+  function updateWaitProgress() {
+    const elapsed = Math.round((Date.now() - onlineStartedAt) / 1000);
+    const eta = 240; /* 与服务端 estimated_seconds 一致（2C4G 热态实测校准） */
+    const pct = Math.min(95, Math.floor(elapsed / eta * 100));
+    onlineFill.style.width = pct + "%";
+    onlinePct.textContent = pct + "%";
+    const remain = Math.max(0, eta - elapsed);
+    const remainText = remain >= 60 ? "约 " + Math.ceil(remain / 60) + " 分钟" : "约 " + remain + " 秒";
+    onlineStatusMeta.textContent = "已等待 " + elapsed + " 秒 · 预计还需 " + remainText;
+    const tipSlot = Math.floor(elapsed / 8);
+    if (tipSlot !== tipIndex) {
+      tipIndex = tipSlot;
+      onlineTip.textContent = "小知识｜" + WAIT_TIPS[tipSlot % WAIT_TIPS.length];
+    }
+  }
   /* 轻量输入模板：帮申报人起步（填空式，只填入不自动提交） */
   const TEMPLATES = [
     { tag: "人居环境整治", text: "我是某县某镇某村人居环境整治项目的申报人。我村常住人口约____人。拟申请省级涉农资金____万元，用于新建农村公厕____座、改造农户户厕____户，配套建设粪污清运点____处、购置吸污车____台。建设内容按村庄布局分片推进，公厕选址在____。资金主要用于土建、化粪池及管网、设备购置。请审核上述建设方案。" },
@@ -88,6 +140,10 @@
   const onlineStatusTitle = document.getElementById("online-status-title");
   const onlineStatusText = document.getElementById("online-status-text");
   const onlineStatusMeta = document.getElementById("online-status-meta");
+  const stageStepper = document.getElementById("stage-stepper");
+  const onlineFill = document.getElementById("online-fill");
+  const onlinePct = document.getElementById("online-pct");
+  const onlineTip = document.getElementById("online-tip");
   const onlineStatusActions = document.getElementById("online-status-actions");
   const onlineRetryBtn = document.getElementById("online-retry-btn");
   const onlineReport = document.getElementById("online-report");
@@ -681,11 +737,9 @@
 
   function startOnlineElapsed() {
     onlineStartedAt = Date.now();
-    onlineStatusMeta.textContent = elapsedText();
+    updateWaitProgress();
     clearInterval(onlineElapsedTimer);
-    onlineElapsedTimer = setInterval(function () {
-      onlineStatusMeta.textContent = elapsedText();
-    }, 1000);
+    onlineElapsedTimer = setInterval(updateWaitProgress, 1000);
   }
 
   /* 终态（失败/未完成）：如实展示原因＋提供「重新提交」 */
@@ -744,19 +798,22 @@
       return;
     }
     if (data.status === "queued" || data.status === "running") {
-      /* 状态如实显示：stage 来自服务端真实阶段（解析/检索与规则比对/…） */
+      /* 状态如实显示：stage 来自服务端真实阶段（解析/检索与规则比对/…）；
+         步进条、进度条与等待小知识由每秒一次的 updateWaitProgress 驱动 */
       onlineStatusCard.classList.remove("is-error");
+      markStage(data.stage || "", data.status === "queued");
       const stageText = data.stage && STAGE_TEXT[data.stage]
         ? STAGE_TEXT[data.stage]
         : (data.status === "queued" ? "排队中" : "分析中");
-      setOnlineStatus("在线体检 · 真实分析",
-        stageText + (onlineEtaText ? "（" + onlineEtaText + "）" : ""), null, false);
+      setOnlineStatus("在线体检 · 真实分析", stageText, null, false);
       return;
     }
     if (data.status === "done") {
       stopOnlineTimers();
       onlineInFlight = false;
       checkBtn.disabled = false;
+      onlineFill.style.width = "100%";
+      onlinePct.textContent = "100%";
       renderOnlineReport(data);
       return;
     }
@@ -1028,6 +1085,11 @@
     onlineReport.hidden = true;
     onlineStatusCard.classList.remove("is-error");
     setOnlineStatus("在线体检 · 真实分析", "正在提交项目描述…", "已等待 0 秒", false);
+    buildStepper();
+    tipIndex = -1;
+    onlineTip.textContent = "小知识｜" + WAIT_TIPS[0];
+    onlineFill.style.width = "0%";
+    onlinePct.textContent = "0%";
     onlineStatus.scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth", block: "center" });
     startOnlineElapsed();
     let res;

@@ -58,12 +58,20 @@
       </form>
     </section>
 
-    <!-- 在线体检状态条（真实分析：提交→轮询→渲染；状态如实显示 queued/running） -->
+    <!-- 在线体检等待卡（真实分析：真实阶段步进条＋进度＋预计剩余＋等待小知识轮播） -->
     <section class="online-status" id="online-status" hidden aria-label="在线体检进度">
       <div class="online-status-card" role="status" aria-live="polite">
         <p class="online-status-title" id="online-status-title">在线体检 · 真实分析</p>
-        <p class="online-status-text" id="online-status-text">正在提交项目描述…</p>
+        <ol class="stage-stepper" id="stage-stepper" aria-label="体检阶段进度"><!-- 由 js/app.js 渲染 --></ol>
+        <div class="analyze-progress">
+          <div class="analyze-bar"><span class="analyze-fill" id="online-fill"></span></div>
+          <p class="analyze-status">
+            <span class="analyze-pct" id="online-pct">0%</span>
+            <span class="online-status-text" id="online-status-text">正在提交项目描述…</span>
+          </p>
+        </div>
         <p class="online-status-meta" id="online-status-meta">已等待 0 秒</p>
+        <p class="online-tip" id="online-tip"></p>
         <div class="online-status-actions" id="online-status-actions" hidden>
           <button type="button" class="btn btn-ghost" id="online-retry-btn">重新提交</button>
         </div>
