@@ -85,14 +85,21 @@ from rules.schema import RuleRecord, display_priority_key
 
 logger = logging.getLogger(__name__)
 
-# —— 阶段进度：线程本地监听器，单 worker 下 run() 所在线程持有 listener；
-# 编排五回调经 _stage_wrapped 包装后先报阶段再执行原实现。监听器异常只降级
-# 为 debug，绝不影响体检本身。
-_stage_local = threading.local()
+# —— 阶段进度：模块级监听器。不用 threading.local——LangGraph 的并行分支
+# （retrieve‖rule_scan）在自己的线程里执行节点，thread-local 在那里不可见，
+# 实测检索/规则两段丢阶段。单 worker（--workers 1）串行语义下模块级全局
+# 安全：同一时刻只有一个体检在跑，run() 结束即清场。
+# 监听器异常只降级为 debug，绝不影响体检本身。
+_stage_listener = None
+
+
+def set_stage_listener(listener) -> None:
+    global _stage_listener
+    _stage_listener = listener
 
 
 def _notify_stage(stage: str) -> None:
-    listener = getattr(_stage_local, "listener", None)
+    listener = _stage_listener
     if callable(listener):
         try:
             listener(stage)
@@ -965,7 +972,7 @@ class RealCheckupPipeline:
         started = time.monotonic()
         self.components.reset_plans()
         if progress_cb is not None:
-            _stage_local.listener = progress_cb
+            set_stage_listener(progress_cb)
         try:
             graph = build_checkup_graph(self.components.components())
             state = self.components.ablation_state()
@@ -978,7 +985,7 @@ class RealCheckupPipeline:
                 final = graph.invoke({"description": description})
         finally:
             if progress_cb is not None:
-                _stage_local.listener = None
+                set_stage_listener(None)
         elapsed = int((time.monotonic() - started) * 1000)
         return PipelineResult(
             report=final["report"],

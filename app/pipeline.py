@@ -202,4 +202,5 @@ class MockCheckupPipeline:
             attempts=final["attempts"],
             failed_sections=final["failed_sections"],
             elapsed_ms=elapsed,
+            citations=dict(final.get("citations", {})),
         )
