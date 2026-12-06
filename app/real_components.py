@@ -85,6 +85,27 @@ from rules.schema import RuleRecord, display_priority_key
 
 logger = logging.getLogger(__name__)
 
+# —— 阶段进度：线程本地监听器，单 worker 下 run() 所在线程持有 listener；
+# 编排五回调经 _stage_wrapped 包装后先报阶段再执行原实现。监听器异常只降级
+# 为 debug，绝不影响体检本身。
+_stage_local = threading.local()
+
+
+def _notify_stage(stage: str) -> None:
+    listener = getattr(_stage_local, "listener", None)
+    if callable(listener):
+        try:
+            listener(stage)
+        except Exception:  # noqa: BLE001 - 进度上报失败不影响主流程
+            logger.debug("stage listener 失败", exc_info=True)
+
+
+def _stage_wrapped(stage: str, fn):
+    def wrapped(*args, **kwargs):
+        _notify_stage(stage)
+        return fn(*args, **kwargs)
+    return wrapped
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config.json"
 DEFAULT_ENV_PATH = PROJECT_ROOT / ".env"
@@ -513,6 +534,37 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
 
 
+def _build_url_map(config: dict[str, Any], config_path: Path) -> dict[str, dict[str, str]]:
+    """文号 → {title, url}（registry 原文URL；引用对照卡的可点开链接来源）。
+
+    失败容忍：注册表缺失/损坏只损失链接（引用卡其余字段来自 ChunkMeta），
+    记 warning 不阻断装配。首个同文号记录生效，后到不覆盖。
+    """
+    try:
+        data_repo = Path(_resolve_path(str(config.get("data_repo") or ""), config_path))
+        registry_rel = str(config.get("registry_path") or "00_工作区/registry.json")
+        registry_path = (data_repo / registry_rel) if data_repo.is_dir() \
+            else _resolve_path(registry_rel, config_path)
+        with open(registry_path, encoding="utf-8") as fh:
+            records = json.load(fh)
+        mapping: dict[str, dict[str, str]] = {}
+        for rec in records if isinstance(records, list) else []:
+            if not isinstance(rec, dict):
+                continue
+            doc_no = str(rec.get("文号") or "").strip()
+            if not doc_no or doc_no in mapping:
+                continue
+            mapping[doc_no] = {
+                "title": str(rec.get("标题") or ""),
+                "url": str(rec.get("原文URL") or ""),
+            }
+        logger.info("registry 原文URL 映射：%d 个文号", len(mapping))
+        return mapping
+    except Exception:  # noqa: BLE001 - 链接缺失不阻断服务
+        logger.warning("registry 原文URL 映射构建失败（引用卡将不带链接）", exc_info=True)
+        return {}
+
+
 class RealComponents:
     """真实检索＋真实规则扫描的组件集（LLM 默认 Mock，可注入 QwenLLM）。"""
 
@@ -575,6 +627,8 @@ class RealComponents:
         self._entail = gated(
             "entail_review", fallback=_entail_fallback,
             stage="entail.review", source=self._ablation_source)(self._entail_impl)
+        # 引用对照卡的原文链接映射（失败容忍，缺了只是卡上没有链接）
+        self.url_map = _build_url_map(self._config, self._config_path)
 
     def _build_plain_retriever(self, retriever_plain: Any) -> Any:
         """无时效过滤的检索器变体：注入优先；混合检索器共享 BM25 索引重建。"""
@@ -806,13 +860,18 @@ class RealComponents:
         return render_context_blocks(hits)
 
     def components(self) -> OrchestrationComponents:
-        """暴露编排图五回调（检索/规则为真，LLM 由注入决定）。"""
+        """暴露编排图五回调（检索/规则为真，LLM 由注入决定）。
+
+        每个回调先经 _stage_wrapped 报告阶段（线程本地监听器，run() 设置），
+        再执行原实现——语义逐字节不变，只多了一次进度通知。
+        """
         return OrchestrationComponents(
-            extract=self._extract,
-            retrieve=self.retrieve,
-            rule_scan=self.rule_scan,
-            entail_review=self._entail,
-            generate=self._generate,
+            extract=_stage_wrapped("解析", self._extract),
+            retrieve=_stage_wrapped("检索", self.retrieve),
+            rule_scan=_stage_wrapped("规则扫描", self.rule_scan),
+            entail_review=_stage_wrapped("蕴含复核", self._entail),
+            generate=_stage_wrapped("生成与校验", self._generate),
+            url_map=self.url_map or None,
         )
 
     def retrieval_summary(self, description: str) -> str:
@@ -828,9 +887,14 @@ class RealComponents:
 class RealCheckupPipeline:
     """真实适配器管线：真检索＋真规则＋（默认 Mock）LLM，实现 CheckupPipeline 协议。"""
 
-    #: 轮询预计耗时提示（秒；UX 参考值非承诺）：R0 全量复测均值约 76 秒/案例，
-    #: 负载高或 LLM 慢轮次会更长（e2e 实测 252 秒）——R4 部署后按服务器实测校准。
-    estimated_seconds = 120
+    #: 阶段进度能力标记：_execute_checkup 据此决定是否传 progress_cb
+    #: （Mock/测试桩无此属性＝旧两参调用路径，零改动兼容）。
+    stage_aware = True
+
+    #: 轮询预计耗时提示（秒；UX 参考值非承诺）。2C4G 服务器 2026-12-06 实测：
+    #: 预热后热态 191–251 秒/例，质量门二次重试例更长——按 240 秒校准，客户端
+    #: 据此展示「预计约 4 分钟」而非旧值 120（与实测不符）。
+    estimated_seconds = 240
 
     #: 预热用的最小项目描述：走与真实请求完全相同的命中计划路径（嵌入→Chroma→
     #: BM25→融合→重排→质量门），把 1.2G 嵌入与 2.2G 重排权重页进内存。零 API 调用。
@@ -891,19 +955,30 @@ class RealCheckupPipeline:
         llm = self.components._llm  # noqa: SLF001 - 同包内读取注入的 LLM 类型做命名
         return "real-retrieval-qwen-llm" if isinstance(llm, QwenLLM) else "real-retrieval-mock-llm"
 
-    def run(self, description: str) -> PipelineResult:
-        """输入项目描述 → 四段式报告（真检索＋真规则＋LLM 组件）。"""
+    def run(self, description: str, progress_cb=None) -> PipelineResult:
+        """输入项目描述 → 四段式报告（真检索＋真规则＋LLM 组件）。
+
+        ``progress_cb(stage: str)``：可选阶段进度回调（解析/检索/规则扫描/
+        蕴含复核/生成与校验），线程本地生效——单 worker 下只影响本请求线程，
+        不传时行为与旧签名完全一致。
+        """
         started = time.monotonic()
         self.components.reset_plans()
-        graph = build_checkup_graph(self.components.components())
-        state = self.components.ablation_state()
-        if state is not None:
-            # 任务B：显式开关经 ablation_context 重进上下文——主线程与图内线程
-            # 都从这份确定状态派生（gated 的显式 source 同样可用，双保险）。
-            with ablation_context(*state):
+        if progress_cb is not None:
+            _stage_local.listener = progress_cb
+        try:
+            graph = build_checkup_graph(self.components.components())
+            state = self.components.ablation_state()
+            if state is not None:
+                # 任务B：显式开关经 ablation_context 重进上下文——主线程与图内线程
+                # 都从这份确定状态派生（gated 的显式 source 同样可用，双保险）。
+                with ablation_context(*state):
+                    final = graph.invoke({"description": description})
+            else:
                 final = graph.invoke({"description": description})
-        else:
-            final = graph.invoke({"description": description})
+        finally:
+            if progress_cb is not None:
+                _stage_local.listener = None
         elapsed = int((time.monotonic() - started) * 1000)
         return PipelineResult(
             report=final["report"],
@@ -913,6 +988,7 @@ class RealCheckupPipeline:
             failed_sections=final["failed_sections"],
             elapsed_ms=elapsed,
             entail_failed=bool(final.get("entail_failed", False)),
+            citations=dict(final.get("citations", {})),
         )
 
     def health_info(self) -> dict[str, Any]:

@@ -107,6 +107,8 @@ class PipelineResult:
     elapsed_ms: int = 0
     entail_failed: bool = False      # LLM 蕴含复核失败降级（②段退化为仅规则命中）
     disclaimer: str = DISCLAIMER_TEXT  # 响应显式携带（客户端无需解析文本）
+    # [Cn]→引用元数据（结构化报告对照卡；纯读 meta_table，不动渲染文本）
+    citations: dict = field(default_factory=dict)
 
     def to_api_dict(self) -> dict:
         """API 序列化（显式展开；pipeline 名由路由层组装响应时加入）。"""
@@ -118,6 +120,7 @@ class PipelineResult:
             "attempts": self.attempts,
             "failed_sections": list(self.failed_sections),
             "disclaimer": self.disclaimer,
+            "citations": self.citations,
         }
 
 

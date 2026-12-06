@@ -58,7 +58,7 @@ def test_poll_running_shape_before_done() -> None:
     http = TestClient(create_app())
     task_id = http.post("/api/checkup", json=VALID).json()["task_id"]
     task = _wait_terminal(http, f"/api/tasks/{task_id}")
-    assert set(task) == {"task_id", "status", "created_at", "started_at",
+    assert set(task) == {"task_id", "status", "stage", "created_at", "started_at",
                          "finished_at", "elapsed_ms", "result", "error"}
     assert task["status"] == "done"
     assert task["started_at"] and task["finished_at"]
@@ -115,8 +115,8 @@ def test_sentinel_failure_marks_task_failed() -> None:
 # ==================== 预计耗时提示 ====================
 
 def test_estimated_seconds_from_pipeline() -> None:
-    """管线自带 estimated_seconds 时如实透传（真实管线 120s）。"""
-    assert RealCheckupPipeline.estimated_seconds == 120
+    """管线自带 estimated_seconds 时如实透传（真实管线 240s＝2C4G 热态实测校准）。"""
+    assert RealCheckupPipeline.estimated_seconds == 240
 
     class _SlowStub(MockCheckupPipeline):
         estimated_seconds = 30

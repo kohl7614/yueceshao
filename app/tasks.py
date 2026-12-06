@@ -47,11 +47,20 @@ class TaskStore:
         self._ttl = ttl
 
     # —— 提交与查询 ——
-    def submit(self, fn: Callable[[], dict]) -> str:
+    def submit(
+        self,
+        fn: Callable[[], dict],
+        *,
+        prepare: Callable[[str], Callable[[], dict]] | None = None,
+    ) -> str:
         """入队一个体检任务（fn 无参、返回结果 payload dict）；返回 task_id。
 
-        fn 抛异常 → 任务转 failed，``str(exc)`` 会作为 failed.error **返回给
-        客户端**——fn 必须抛携带安全文案的异常（内部细节由 fn 自己落日志），
+        ``prepare``：可选的 task_id 闭包工厂——任务号先定、再用它造真正的执行
+        函数（进度回调要按 task_id 写任务表，先有号才能闭包住）。默认 None 走
+        旧契约（fn 原样执行），既有调用方不受影响。
+
+        执行函数抛异常 → 任务转 failed，``str(exc)`` 会作为 failed.error **返回给
+        客户端**——必须抛携带安全文案的异常（内部细节自己落日志），
         参见 app/main.py ``_execute_checkup``。
         """
         self._purge_expired()
@@ -60,6 +69,7 @@ class TaskStore:
             self._tasks[task_id] = {
                 "task_id": task_id,
                 "status": STATUS_QUEUED,
+                "stage": None,
                 "created_at": _now(),
                 "started_at": None,
                 "finished_at": None,
@@ -67,8 +77,19 @@ class TaskStore:
                 "result": None,
                 "error": None,
             }
-        self._executor.submit(self._run, task_id, fn)
+        self._executor.submit(self._run, task_id, prepare(task_id) if prepare else fn)
         return task_id
+
+    def update_stage(self, task_id: str, stage: str) -> None:
+        """更新运行阶段（解析/检索/规则扫描/蕴含复核/生成与校验）。
+
+        仅 running 态写入（终态后回调即使迟到也不覆盖终态记录）；轮询方读
+        ``stage`` 展示真实进度。
+        """
+        with self._lock:
+            record = self._tasks.get(task_id)
+            if record is not None and record["status"] == STATUS_RUNNING:
+                record["stage"] = stage
 
     def get(self, task_id: str) -> dict | None:
         """按 id 取任务快照（dict 拷贝；未知或已过期返回 None）。"""
