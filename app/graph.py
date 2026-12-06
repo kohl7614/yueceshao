@@ -99,6 +99,9 @@ class CheckupState(TypedDict, total=False):
     extraction_json: str
     hits: tuple[dict, ...]
     meta_table: dict[str, Any]
+    # [Cn]→引用元数据索引（render 节点产出；LangGraph 只透传 schema 内的键，
+    # 这里不声明 citations 就会在终态里静默消失——PR-B.2 线上实测教训）
+    citations: dict[str, Any]
     chunk_texts: dict[str, str]
     negative_hits: tuple
     outcome: RetryOutcome

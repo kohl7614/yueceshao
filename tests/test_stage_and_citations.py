@@ -16,7 +16,7 @@ from pathlib import Path
 from app.real_components import (
     RealComponents,
     _notify_stage,
-    _stage_local,
+    set_stage_listener,
 )
 from app.tasks import TaskStore
 
@@ -31,7 +31,7 @@ from rules.schema import RuleStore
 def test_notify_stage_calls_listener_and_survives_errors() -> None:
     """监听器在位时收到阶段；监听器抛异常不影响调用方（降级 debug）。"""
     seen: list[str] = []
-    _stage_local.listener = seen.append
+    set_stage_listener(seen.append)
     try:
         _notify_stage("检索")
         _notify_stage("规则扫描")
@@ -40,10 +40,10 @@ def test_notify_stage_calls_listener_and_survives_errors() -> None:
         def _boom(_stage: str) -> None:
             raise RuntimeError("listener 崩了")
 
-        _stage_local.listener = _boom
+        set_stage_listener(_boom)
         _notify_stage("解析")  # 不抛
     finally:
-        _stage_local.listener = None
+        set_stage_listener(None)
     _notify_stage("生成与校验")  # 清场后静默
     assert seen == ["检索", "规则扫描"]
 
@@ -96,7 +96,7 @@ def test_components_wrappers_report_stages() -> None:
     """五回调包装：先通知阶段再执行原实现（原实现返回值原样透传）。"""
     rc = _components_with_fakes()
     seen: list[str] = []
-    _stage_local.listener = seen.append
+    set_stage_listener(seen.append)
     try:
         c = rc.components()
         # 规则扫描（合成规则库：零命中，确定性渲染）
@@ -106,7 +106,7 @@ def test_components_wrappers_report_stages() -> None:
         c.extract("某村道路硬化项目")
         assert seen[-1] == "解析"
     finally:
-        _stage_local.listener = None
+        set_stage_listener(None)
     # 未传 listener 的线程里不通知、不报错
     c2 = rc.components()
     assert c2.rule_scan("另一段描述") == ()
