@@ -213,8 +213,9 @@ def test_plan_cache_bounded_and_hit_moves_to_end() -> None:
     rc = _components_with_fakes()
     for i in range(_PLAN_CACHE_MAX + 3):
         rc._plan(f"描述-{i}")  # noqa: SLF001 - 走真实插入路径验证收缩
-    assert len(rc._plans) == _PLAN_CACHE_MAX
-    assert "描述-0" not in rc._plans                  # 最旧的被淘汰
-    assert f"描述-{_PLAN_CACHE_MAX + 2}" in rc._plans  # 最新保留
+    keys = list(rc._plans)  # 键带消融签名后缀（描述‖签名）
+    assert len(keys) == _PLAN_CACHE_MAX
+    assert not keys[0].startswith("描述-0")            # 最旧的被淘汰
+    assert keys[-1].startswith(f"描述-{_PLAN_CACHE_MAX + 2}")  # 最新保留
     rc._plan("描述-1")
-    assert list(rc._plans)[-1] == "描述-1"            # 命中挪到队尾
+    assert list(rc._plans)[-1].startswith("描述-1")    # 命中挪到队尾
