@@ -31,6 +31,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -111,10 +112,15 @@ class TaskSubmissionResponse(BaseModel):
 
 
 class TaskStatusResponse(BaseModel):
-    """轮询响应：状态与产物（终态前 result/error 均为空）。"""
+    """轮询响应：状态与产物（终态前 result/error 均为空）。
+
+    ``stage``：running 态的当前阶段（解析/检索/规则扫描/蕴含复核/生成与校验），
+    供前端展示真实进度；queued 为 None，终态为 None。
+    """
 
     task_id: str
     status: str
+    stage: str | None = None
     created_at: str
     started_at: str | None = None
     finished_at: str | None = None
@@ -137,6 +143,7 @@ class CheckupResponse(BaseModel):
     attempts: int
     failed_sections: list[str]
     disclaimer: str
+    citations: dict = {}
     ai_generated: bool = True
 
 
@@ -153,8 +160,13 @@ def _insert_ai_line(rendered_text: str) -> str:
     return rendered_text + "\n\n" + AI_GENERATED_LINE
 
 
-def _execute_checkup(pipe: CheckupPipeline, description: str) -> dict:
+def _execute_checkup(
+    pipe: CheckupPipeline, description: str, on_stage: Callable[[str], None] | None = None,
+) -> dict:
     """跑一次体检并构造结果 payload（worker 线程内执行）。
+
+    ``on_stage``：阶段进度回调（透传给管线；单 worker 线程本地，逐字节不影响
+    产物——PR-B 之前签名两参调用完全兼容）。
 
     失败一律转成携带**安全文案**的异常——TaskStore 把异常消息存进
     failed.error 返回给客户端，内部细节（路径/堆栈/key）只落服务端日志。
@@ -162,7 +174,12 @@ def _execute_checkup(pipe: CheckupPipeline, description: str) -> dict:
     AI 生成标识（显式行＋隐式字段）由本 worker（服务端渲染层）注入。
     """
     try:
-        result: PipelineResult = pipe.run(description)
+        if on_stage is not None and getattr(pipe, "stage_aware", False):
+            # 能力探测：仅声明 stage_aware 的管线（Real）走进度回调路径；
+            # Mock/测试桩保持旧两参调用（它们同步瞬时，无阶段可言）。
+            result: PipelineResult = pipe.run(description, progress_cb=on_stage)
+        else:
+            result: PipelineResult = pipe.run(description)
         if DISCLAIMER_SENTINEL not in result.rendered_text:
             logger.error("管线产物缺少免责声明，任务转失败")
             raise _SentinelFailure(_SENTINEL_FAILURE)
@@ -174,6 +191,7 @@ def _execute_checkup(pipe: CheckupPipeline, description: str) -> dict:
             attempts=result.attempts,
             failed_sections=list(result.failed_sections),
             disclaimer=result.disclaimer,
+            citations=result.citations,
             ai_generated=True,
         ).model_dump()
     except _SentinelFailure:
@@ -237,7 +255,12 @@ def create_app(
                 headers={"Retry-After": str(max(retry_after, 1))})
         logger.info("体检任务受理：%d 字", len(req.description))
         try:
-            task_id = store.submit(lambda: _execute_checkup(pipe, req.description))
+            def _prepare(task_id: str):
+                """task_id 先定再闭包，进度回调才能按号写任务表。"""
+                return lambda: _execute_checkup(
+                    pipe, req.description,
+                    on_stage=lambda stage: store.update_stage(task_id, stage))
+            task_id = store.submit(lambda: None, prepare=_prepare)
         except Exception as exc:  # noqa: BLE001 —— 入队失败（线程池已关等）兜底成 500
             logger.exception("体检任务入队失败")
             raise HTTPException(status_code=500, detail="服务暂不可用，请稍后重试") from exc

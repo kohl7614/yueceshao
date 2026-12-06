@@ -340,3 +340,35 @@ def render_report(
     lines.append("")
     lines.append(f"免责声明：{DISCLAIMER_TEXT}")  # 渲染层强制注入（唯一出口）
     return "\n".join(lines)
+
+
+def build_citation_index(
+    table: Mapping[str, ChunkMeta],
+    url_map: Mapping[str, Mapping[str, str]] | None = None,
+) -> dict[str, dict[str, str]]:
+    """[Cn] 标记 → 引用元数据索引（结构化报告的「引用对照卡」数据源）。
+
+    纯读操作：只把渲染层已有的 ``ChunkMeta`` 摆成机器可读的映射，**不改变
+    rendered_text 一个字**。``url_map``（文号 → 标题/原文URL，registry 构建缺省
+    为 None）命中时补 ``url`` 键——原文链接是增量信息，不在渲染文本承诺范围内。
+    """
+    index: dict[str, dict[str, str]] = {}
+    for marker, meta in table.items():
+        entry: dict[str, str] = {
+            "doc_no": meta.doc_no,
+            "clause_no": meta.clause_no,
+            "title": meta.title,
+            "date": meta.effective_date,
+            "date_kind": meta.date_kind,
+            "validity": meta.validity,
+            "level": meta.level,
+        }
+        if url_map:
+            info = url_map.get(meta.doc_no)
+            if info:
+                if info.get("url"):
+                    entry["url"] = info["url"]
+                if info.get("title") and not entry["title"]:
+                    entry["title"] = info["title"]
+        index[marker] = entry
+    return index

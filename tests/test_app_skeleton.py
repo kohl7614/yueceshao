@@ -96,9 +96,12 @@ def test_checkup_end_to_end_returns_four_sections() -> None:
 def test_response_schema_fields_complete() -> None:
     _, task = _submit_and_wait(client, VALID)
     body: dict[str, Any] = task["result"]
-    # R3 起含 ai_generated（隐式标识字段）；其余七字段与同步契约时代一致
+    # R3 起含 ai_generated（隐式标识字段）；PR-B 起含 citations（引用对照卡，
+    # Mock 管线如实为空 dict）；其余七字段与同步契约时代一致
     assert set(body) == {"pipeline", "report", "rendered_text", "degraded",
-                         "attempts", "failed_sections", "disclaimer", "ai_generated"}
+                         "attempts", "failed_sections", "disclaimer", "ai_generated",
+                         "citations"}
+    assert body["citations"] == {}  # Mock 管线无引用对照（不硬造）
 
 
 # ---------------------------------------------------------------------------

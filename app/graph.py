@@ -29,14 +29,14 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
 from eval.gating import gated
-from gen.citation import build_meta_table, build_report, render_report
+from gen.citation import build_citation_index, build_meta_table, build_report, render_report
 from gen.schema import (
     ENTAILMENT_YES,
     HIT_SUSPECT,
@@ -133,6 +133,9 @@ class OrchestrationComponents:
     rule_scan: Callable[[str], tuple]
     entail_review: Callable[[str, Any, str | None], str]
     generate: Callable[[str, str, str, str | None], str]
+    #: 文号 → {title, url}（registry 原文URL 映射；引用对照卡的可点开链接）。
+    #: None＝未装配（Mock/注入场景），渲染层只是不带链接，其余字段照常。
+    url_map: Mapping[str, Mapping[str, str]] | None = None
 
 
 def _merge_negative_hits(
@@ -315,6 +318,10 @@ def build_checkup_graph(components: OrchestrationComponents) -> Any:
             "degraded": outcome.degraded,
             "attempts": outcome.attempts,
             "failed_sections": outcome.failed_sections,
+            # 引用对照卡数据源：[Cn]→文号/条款/日期/效力/层级/原文URL。
+            # 纯读 meta_table（渲染文本不变），前端卡片与「查看纯文本」共用同一事实。
+            "citations": build_citation_index(
+                state["meta_table"], getattr(components, "url_map", None)),
         }
 
     builder = StateGraph(CheckupState)
