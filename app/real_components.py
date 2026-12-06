@@ -699,8 +699,15 @@ class RealComponents:
         return dedup_carriers(records)
 
     def _plan(self, description: str) -> RetrievalPlan:
-        """计算（或复用）一次描述的命中计划；加锁保证并发分支共享同一计划。"""
-        key = (description or "").strip()
+        """计算（或复用）一次描述的命中计划；加锁保证并发分支共享同一计划。
+
+        缓存键＝描述＋消融开关签名：开关组合改变（评测/消融）自动换键，
+        不同开关状态之间绝不复用；生产单配置下同描述重复提交命中缓存，
+        检索段（含重排）秒回。缓存只影响耗时不影响输出。
+        """
+        state = self.ablation_state()
+        signature = repr(state[0]) if state is not None else "default"
+        key = (description or "").strip() + "‖" + signature
         with self._plan_lock:
             cached = self._plans.get(key)
             if cached is not None:
@@ -942,8 +949,7 @@ class RealCheckupPipeline:
         与真实请求走**完全相同**的检索路径，输出与不预热逐字节一致——预热只是
         把首例本来要付的加载时间提前到启动期支付（服务器实测：懒加载时重启后
         第一例 544 秒，且被质量门二次重试放大；预热后首例≈热态耗时）。全程
-        零 LLM 调用（零 API 成本）；plans 缓存随下次 ``run()`` 的 reset_plans
-        清空，不会泄漏进任何请求。
+        零 LLM 调用（零 API 成本）。
         """
         target = description or self.WARMUP_DESCRIPTION
         self.warmup.update(
@@ -951,7 +957,7 @@ class RealCheckupPipeline:
         logger.info("预热开始：以最小命中计划加载嵌入/重排权重（零 API 调用）")
         started = time.monotonic()
         try:
-            self.components.reset_plans()
+            self.components.reset_plans()  # 预热计划不入请求缓存
             plan = self.components._plan(target)  # noqa: SLF001 - 同包预热，走产线路径
             elapsed = int((time.monotonic() - started) * 1000)
             self.warmup.update(status="ready", elapsed_ms=elapsed)
@@ -980,7 +986,8 @@ class RealCheckupPipeline:
         不传时行为与旧签名完全一致。
         """
         started = time.monotonic()
-        self.components.reset_plans()
+        # 缓存不再整体清空：键＝描述＋消融签名，跨描述/跨开关天然隔离，
+        # 同描述重复提交命中缓存检索段秒回（LRU 上限收缩在 _plan 插入处）。
         if progress_cb is not None:
             set_stage_listener(progress_cb)
         try:
