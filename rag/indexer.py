@@ -38,6 +38,7 @@ import hashlib
 import json
 import logging
 import random
+import threading
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -301,26 +302,31 @@ class Qwen3Embedder:
     def __init__(self, config: EmbedderConfig | None = None) -> None:
         self.config = config or EmbedderConfig()
         self._model: Any = None
+        # 预热线程与请求线程可能并发首用：不锁会各自读一遍 1.2G 权重，
+        # 3.7G 内存的机器直接触发 swap 抖动（服务器实测教训）。
+        self._model_lock = threading.Lock()
 
     @property
     def model(self) -> Any:
-        """懒加载的 SentenceTransformer 实例。"""
+        """懒加载的 SentenceTransformer 实例（双重检查锁：并发首用只加载一次）。"""
         if self._model is None:
-            from sentence_transformers import SentenceTransformer  # 延迟导入，CI 不装
+            with self._model_lock:
+                if self._model is None:
+                    from sentence_transformers import SentenceTransformer  # 延迟导入，CI 不装
 
-            source = (
-                self.config.model_dir
-                if Path(self.config.model_dir).is_dir()
-                else self.config.model_name
-            )
-            logger.info("加载 embedding 模型：%s（device=%s）", source, self.config.device)
-            kwargs: dict[str, Any] = {}
-            if self.config.device == "cpu":
-                # 模型卡权重是 bf16；CPU 上 bf16 反而慢，显式用 float32
-                import torch
+                    source = (
+                        self.config.model_dir
+                        if Path(self.config.model_dir).is_dir()
+                        else self.config.model_name
+                    )
+                    logger.info("加载 embedding 模型：%s（device=%s）", source, self.config.device)
+                    kwargs: dict[str, Any] = {}
+                    if self.config.device == "cpu":
+                        # 模型卡权重是 bf16；CPU 上 bf16 反而慢，显式用 float32
+                        import torch
 
-                kwargs["model_kwargs"] = {"dtype": torch.float32}
-            self._model = SentenceTransformer(source, device=self.config.device, **kwargs)
+                        kwargs["model_kwargs"] = {"dtype": torch.float32}
+                    self._model = SentenceTransformer(source, device=self.config.device, **kwargs)
         return self._model
 
     def encode_documents(self, texts: Sequence[str]) -> list[list[float]]:
