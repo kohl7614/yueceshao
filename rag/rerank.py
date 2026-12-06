@@ -36,6 +36,7 @@ import json
 import logging
 import math
 import re
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
@@ -265,19 +266,23 @@ class CrossEncoderScorer:
     def __init__(self, config: RerankerConfig) -> None:
         self.config = config
         self._model: Any = None
+        # 预热线程与请求线程可能并发首用：不锁会各自读一遍 2.2G 权重
+        self._model_lock = threading.Lock()
 
     def _load(self) -> Any:
-        """懒加载模型（首次打分时才读权重）。"""
+        """懒加载模型（首次打分时才读权重；双重检查锁：并发首用只加载一次）。"""
         if self._model is None:
-            from sentence_transformers import CrossEncoder
+            with self._model_lock:
+                if self._model is None:
+                    from sentence_transformers import CrossEncoder
 
-            source = self._resolve_source()
-            logger.info("加载重排模型：%s（device=%s）", source, self.config.device)
-            self._model = CrossEncoder(
-                source,
-                device=self.config.device,
-                max_length=self.config.max_length,
-            )
+                    source = self._resolve_source()
+                    logger.info("加载重排模型：%s（device=%s）", source, self.config.device)
+                    self._model = CrossEncoder(
+                        source,
+                        device=self.config.device,
+                        max_length=self.config.max_length,
+                    )
         return self._model
 
     def _resolve_source(self) -> str:
