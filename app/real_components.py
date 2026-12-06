@@ -51,6 +51,7 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import replace as _dc_replace
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -507,6 +508,11 @@ def build_llm(config_path: Path | str = DEFAULT_CONFIG_PATH) -> QwenLLM | None:
     return QwenLLM(config)
 
 
+def _now_iso() -> str:
+    """本地时区 ISO 时间戳（预热状态记录用；与 app/tasks.py 口径一致）。"""
+    return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
 class RealComponents:
     """真实检索＋真实规则扫描的组件集（LLM 默认 Mock，可注入 QwenLLM）。"""
 
@@ -826,6 +832,10 @@ class RealCheckupPipeline:
     #: 负载高或 LLM 慢轮次会更长（e2e 实测 252 秒）——R4 部署后按服务器实测校准。
     estimated_seconds = 120
 
+    #: 预热用的最小项目描述：走与真实请求完全相同的命中计划路径（嵌入→Chroma→
+    #: BM25→融合→重排→质量门），把 1.2G 嵌入与 2.2G 重排权重页进内存。零 API 调用。
+    WARMUP_DESCRIPTION = "某村开展农村人居环境整治，新建公厕并改造户厕，配套购置吸污车。"
+
     def __init__(
         self,
         config_path: Path | str | None = DEFAULT_CONFIG_PATH,
@@ -839,6 +849,41 @@ class RealCheckupPipeline:
         if config_path is None:
             config_path = DEFAULT_CONFIG_PATH
         self.components = components or RealComponents(config_path, llm=llm)
+        # 预热状态（prewarm）：not_started → warming → ready | failed。字段由
+        # warm_up() 原地更新；health_info 仅在预热启动后如实追加，未启动不硬造。
+        self.warmup: dict[str, Any] = {
+            "status": "not_started", "started_at": None, "elapsed_ms": None, "error": None,
+        }
+
+    def warm_up(self, description: str | None = None) -> dict[str, Any]:
+        """启动预热：跑一次最小命中计划，把两套模型权重与词表页进物理内存。
+
+        与真实请求走**完全相同**的检索路径，输出与不预热逐字节一致——预热只是
+        把首例本来要付的加载时间提前到启动期支付（服务器实测：懒加载时重启后
+        第一例 544 秒，且被质量门二次重试放大；预热后首例≈热态耗时）。全程
+        零 LLM 调用（零 API 成本）；plans 缓存随下次 ``run()`` 的 reset_plans
+        清空，不会泄漏进任何请求。
+        """
+        target = description or self.WARMUP_DESCRIPTION
+        self.warmup.update(
+            status="warming", started_at=_now_iso(), elapsed_ms=None, error=None)
+        logger.info("预热开始：以最小命中计划加载嵌入/重排权重（零 API 调用）")
+        started = time.monotonic()
+        try:
+            self.components.reset_plans()
+            plan = self.components._plan(target)  # noqa: SLF001 - 同包预热，走产线路径
+            elapsed = int((time.monotonic() - started) * 1000)
+            self.warmup.update(status="ready", elapsed_ms=elapsed)
+            logger.info(
+                "预热完成：%d 块稠密＋%d 条规则命中，耗时 %.1f 秒（权重已驻留内存）",
+                len(plan.dense_hits), len(plan.rule_hits), elapsed / 1000)
+        except Exception as exc:  # noqa: BLE001 - 预热失败不致命：服务继续可用
+            self.warmup.update(
+                status="failed",
+                elapsed_ms=int((time.monotonic() - started) * 1000),
+                error=str(exc)[:200])
+            logger.exception("预热失败（服务继续可用，首例将自行承担加载耗时）")
+        return dict(self.warmup)
 
     @property
     def name(self) -> str:
@@ -879,11 +924,17 @@ class RealCheckupPipeline:
         """
         count = _safe_count(self.components._retriever)  # noqa: SLF001 - 同包读装配产物
         retrieval = self.components._config.get("retrieval") or {}  # noqa: SLF001
-        return {
+        info: dict[str, Any] = {
             "index_chunks": count,
             "hybrid_enabled": bool(retrieval.get("hybrid_enabled", True)),
             "llm_backend": self.components.llm_backend,
         }
+        if self.warmup["status"] != "not_started":
+            # 预热一旦启动就在 /health 如实上报；未启动不硬造字段（骨架形状纪律）。
+            info["warmup_status"] = self.warmup["status"]
+            if self.warmup["elapsed_ms"] is not None:
+                info["warmup_elapsed_ms"] = self.warmup["elapsed_ms"]
+        return info
 
 
 # ================================================================ 装配辅助

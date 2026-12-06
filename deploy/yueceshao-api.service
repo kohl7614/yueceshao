@@ -27,9 +27,11 @@ EnvironmentFile=/etc/yueceshao/yueceshao.env
 ExecStart=/opt/yueceshao/venv/bin/python -m uvicorn app.real_main:create_real_app --factory --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips 127.0.0.1
 Restart=on-failure
 RestartSec=5
-# 冷启动加载 embedding＋重排模型与 BM25 构建需 30–90s（2C4G 更慢），期间
-# health 未就绪属正常；起动失败由上面的 Restart=on-failure 自动拉起。
-# 4G 内存机器建议另配 ≥2G swap（双模型＋Chroma 偏紧）。
+# 启动后预热线程自动加载两套模型权重并跑一次最小命中计划（2C4G 实测约 3–6
+# 分钟）：期间 /health 可访问、warmup_status=warming，首例请求不必再承担约
+# 9 分钟的懒加载（2026-12-06 实测教训：懒加载时重启后首例 544 秒）。起动失败
+# 由上面的 Restart=on-failure 自动拉起。4G 内存机器建议另配 ≥2G swap
+# （双模型 fp32 权重约 3.4G＋Chroma，实测 swap 峰值 2.1G）。
 
 [Install]
 WantedBy=multi-user.target
