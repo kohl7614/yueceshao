@@ -56,6 +56,20 @@
   /* 输入长度阈值与后端 app/main.py 校验口径一致（strip 后计字） */
   const MIN_DESC_CHARS = 20;
   const MAX_DESC_CHARS = 2000;
+  /* 服务端阶段名 → 用户文案（与 app/real_components 的五个包装阶段一一对应；
+     检索与规则比对是并行两回调的合并标签，见该文件注释） */
+  const STAGE_TEXT = {
+    "解析": "正在解析项目描述…",
+    "检索与规则比对": "正在检索政策语料库并逐条比对负面清单（约 2–3 分钟，请耐心等待）…",
+    "蕴含复核": "大模型正在复核候选禁止条款…",
+    "生成与校验": "正在生成报告并逐条校验引用…",
+  };
+  /* 轻量输入模板：帮申报人起步（填空式，只填入不自动提交） */
+  const TEMPLATES = [
+    { tag: "人居环境整治", text: "我是某县某镇某村人居环境整治项目的申报人。我村常住人口约____人。拟申请省级涉农资金____万元，用于新建农村公厕____座、改造农户户厕____户，配套建设粪污清运点____处、购置吸污车____台。建设内容按村庄布局分片推进，公厕选址在____。资金主要用于土建、化粪池及管网、设备购置。请审核上述建设方案。" },
+    { tag: "道路等公益设施", text: "我是某县某镇某村村委会经办人员。为解决村民出行难题，我村拟申请涉农资金____万元，实施村内道路硬化____公里（路面宽____米），配套建设排水沟____米、错车道____处。项目已纳入村级公益事业建设规划，拟由____组织实施，工期____个月。请审核上述建设方案。" },
+    { tag: "购置类（车辆/设备）", text: "我是某县某部门的后勤经办人员。为保障____工作需要，我单位计划以____方式（租赁或采购）配置车辆（设备）____台，预算约____万元，资金拟从____列支。车辆（设备）主要用于____，日常管理拟按____规定执行。请审核上述购置（租赁）方案。" },
+  ];
 
   /* ---------- 元素引用 ---------- */
   const form = document.getElementById("check-form");
@@ -77,8 +91,12 @@
   const onlineStatusActions = document.getElementById("online-status-actions");
   const onlineRetryBtn = document.getElementById("online-retry-btn");
   const onlineReport = document.getElementById("online-report");
+  const onlineReportBody = document.getElementById("online-report-body");
   const onlineReportPre = document.getElementById("online-report-pre");
   const copyOnlineBtn = document.getElementById("copy-online-btn");
+  const toggleOnlineBtn = document.getElementById("toggle-online-btn");
+  const printOnlineBtn = document.getElementById("print-online-btn");
+  const templateRow = document.getElementById("template-row");
   const apiNote = document.getElementById("api-base-note");
 
   const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -89,6 +107,9 @@
 
   /* 在线体检进行中状态 */
   let onlineInFlight = false;
+  /* 在线报告视图状态：卡片默认；纯文本视图保留 rendered_text 原样内容 */
+  let onlineRawText = "";
+  let onlineCardView = true;
   let onlineTaskId = null;
   let onlinePollUrl = null;
   let onlinePollTimer = null;
@@ -723,17 +744,20 @@
       return;
     }
     if (data.status === "queued" || data.status === "running") {
-      /* 状态如实显示：queued 就写排队中 */
+      /* 状态如实显示：stage 来自服务端真实阶段（解析/检索与规则比对/…） */
       onlineStatusCard.classList.remove("is-error");
+      const stageText = data.stage && STAGE_TEXT[data.stage]
+        ? STAGE_TEXT[data.stage]
+        : (data.status === "queued" ? "排队中" : "分析中");
       setOnlineStatus("在线体检 · 真实分析",
-        data.status === "queued" ? "排队中" : "分析中", null, false);
+        stageText + (onlineEtaText ? "（" + onlineEtaText + "）" : ""), null, false);
       return;
     }
     if (data.status === "done") {
       stopOnlineTimers();
       onlineInFlight = false;
       checkBtn.disabled = false;
-      renderOnlineReport(data.result);
+      renderOnlineReport(data);
       return;
     }
     if (data.status === "failed") {
@@ -760,18 +784,237 @@
     }
   }
 
-  function renderOnlineReport(result) {
+  function renderOnlineReport(data) {
+    const result = data && data.result;
     const text = result && typeof result.rendered_text === "string"
       ? result.rendered_text : "";
     if (!text.trim()) {
       showOnlineError("体检服务返回的报告内容为空，请稍后重试。");
       return;
     }
+    onlineRawText = text;
     onlineStatusCard.classList.remove("is-error");
     onlineStatus.hidden = true;
-    onlineReportPre.textContent = text; /* 原样渲染，不增删改 */
+    onlineReportPre.textContent = text; /* 纯文本视图内容始终就绪（原样渲染红线） */
+
+    const hasStructured = !!(result.report &&
+      Array.isArray(result.report.policy_items) &&
+      Array.isArray(result.report.negative_hits) &&
+      Array.isArray(result.report.missing_items) &&
+      Array.isArray(result.report.suggestions));
+    if (hasStructured) {
+      renderOnlineCards(result, data.elapsed_ms);
+      setOnlineView(true); /* 默认卡片视图；纯文本一键切换 */
+    } else {
+      setOnlineView(false); /* 旧服务端无结构化数据 → 纯文本兜底 */
+    }
     onlineReport.hidden = false;
     onlineReport.scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth", block: "start" });
+  }
+
+  /* ---------- 卡片视图：消费结构化 report＋citations ----------
+     内容红线：卡片只是「同一份结果的另一种呈现」——纯文本视图始终提供
+     rendered_text 原样内容（含 AI 生成标识行与免责声明，不删改不美化），
+     复制按钮复制的也永远是纯文本全文；原文链接、命中合并次数等增量信息
+     全部来自服务端 citations，展示层分组不改变任何文本。 */
+
+  function setOnlineView(cardMode) {
+    onlineCardView = cardMode;
+    onlineReportBody.hidden = !cardMode;
+    onlineReportPre.hidden = cardMode;
+    toggleOnlineBtn.textContent = cardMode ? "查看纯文本" : "查看卡片";
+    toggleOnlineBtn.setAttribute("aria-pressed", cardMode ? "false" : "true");
+  }
+
+  function citationOf(marker, citations) {
+    return (citations && citations[marker]) || {};
+  }
+
+  /* 真文号判据（与渲染层 _DOC_NO_PATTERN 同款）：〔年份〕号 形态才进徽章；
+     占位串（如「无（页面未载/仅正文引用，不计）」）不渲染成文号徽章 */
+  const DOC_NO_RE = /〔\d{4}〕\s*\d+\s*号/;
+
+  function hasRealDocNo(docNo) {
+    return !!docNo && DOC_NO_RE.test(docNo) && !/^无（/.test(docNo.trim());
+  }
+
+  function onlineLink(url) {
+    const a = el("a", "policy-link", "原文 ↗");
+    a.href = url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    return a;
+  }
+
+  function renderOnlineCards(result, elapsedMs) {
+    const report = result.report;
+    const citations = result.citations || {};
+    const doc = el("article", "report-doc online-doc");
+
+    /* 报告头部：体检输入摘要＋分析用时＋生成方式（与离线版同构） */
+    const head = el("header", "report-head");
+    head.appendChild(el("p", "report-title-line", "粤策哨 · 四段式申报前体检报告（真实分析）"));
+    const metaList = el("dl", "report-meta");
+    const mkMeta = function (k, v) {
+      const row = el("div");
+      row.appendChild(el("dt", null, k));
+      row.appendChild(el("dd", null, v));
+      metaList.appendChild(row);
+    };
+    const summaryText = report.project_summary || "";
+    mkMeta("体检输入", summaryText.length > 46 ? summaryText.slice(0, 46) + "…" : summaryText);
+    mkMeta("分析用时", elapsedMs ? "约 " + Math.round(elapsedMs / 1000) + " 秒" : "——");
+    mkMeta("生成方式", "在线真实分析（实时生成；引用由系统查表注入，非模型手打）");
+    head.appendChild(metaList);
+    doc.appendChild(head);
+
+    if (result.degraded) {
+      const warn = el("div", "report-head-note");
+      warn.appendChild(el("p", "sec-note online-warn",
+        "本次分析部分内容未通过完整性校验，已按诚实降级原则处理"
+        + (result.failed_sections && result.failed_sections.length
+          ? "（涉及：" + result.failed_sections.join("、") + "）" : "")
+        + "；纯文本视图中对应段标题带降级标注。"));
+      doc.appendChild(warn);
+    }
+
+    function section(no, title, noteText) {
+      const s = el("section", "report-sec");
+      const h = el("h3", null, "");
+      h.appendChild(el("span", "sec-no", no));
+      h.appendChild(document.createTextNode(title));
+      s.appendChild(h);
+      if (noteText) s.appendChild(el("p", "sec-note", noteText));
+      doc.appendChild(s);
+      return s;
+    }
+
+    /* ① 适用政策清单 */
+    const s1 = section("1", "适用政策清单",
+      "按项目主题列出可能相关的政策文件与条款，时效状态取自政策语料库登记信息；点击「原文」打开文件来源页。");
+    if (report.policy_items.length) {
+      const list = el("ul", "policy-list");
+      report.policy_items.forEach(function (p) {
+        const meta = citationOf(p.citation, citations);
+        const item = el("li", "policy-item");
+        const headRow = el("div", "policy-head");
+        if (hasRealDocNo(meta.doc_no)) headRow.appendChild(el("span", "policy-wenhao", meta.doc_no));
+        if (meta.title) headRow.appendChild(el("span", "policy-title", meta.title));
+        if (meta.validity) {
+          headRow.appendChild(el("span", "pill " + (meta.validity === "有效" ? "pill-valid" : "pill-void"),
+            meta.validity));
+        }
+        item.appendChild(headRow);
+        const metaBits = [];
+        if (meta.date) metaBits.push((meta.date_kind || "日期") + " " + meta.date);
+        if (meta.level) metaBits.push(meta.level + "级文件");
+        if (meta.clause_no) metaBits.push(meta.clause_no);
+        if (metaBits.length) item.appendChild(el("p", "policy-meta", metaBits.join("　·　")));
+        item.appendChild(el("p", "policy-summary", p.summary));
+        if (p.confidence) item.appendChild(el("p", "policy-note", "确定度：" + p.confidence));
+        if (meta.url) item.appendChild(onlineLink(meta.url));
+        list.appendChild(item);
+      });
+      s1.appendChild(list);
+    } else {
+      s1.appendChild(el("p", "sec-note", "（未在演示语料库中识别到相关政策，不代表项目本身有问题）"));
+    }
+
+    /* ② 负面清单命中提示（展示层按 文号＋条款号＋命中类型 合并重复命中；
+       完整逐条明细随时可切「查看纯文本」对照） */
+    const s2 = section("2", "负面清单命中提示",
+      "命中分两级：规则命中、疑似命中（建议对照原文，非判定）。同一条款多处命中时合并为一条并标注处数；逐条完整明细请切换「查看纯文本」。");
+    if (report.negative_hits.length) {
+      const grouped = [];
+      const seen = {};
+      report.negative_hits.forEach(function (h) {
+        const meta = citationOf(h.citation, citations);
+        const key = (meta.doc_no || "") + "‖" + (meta.clause_no || "") + "‖" + (h.hit_type || "");
+        if (seen[key]) { seen[key].count += 1; return; }
+        seen[key] = { meta: meta, hit: h, count: 1 };
+        grouped.push(seen[key]);
+      });
+      const list = el("ol", "hit-list");
+      grouped.forEach(function (g) {
+        const item = el("li", "hit-item is-rule");
+        const headRow = el("div", "hit-head");
+        headRow.appendChild(el("span", "badge badge-rule", g.hit.hit_type || "规则命中"));
+        headRow.appendChild(el("span", "hit-title",
+          (hasRealDocNo(g.meta.doc_no) ? g.meta.doc_no : (g.meta.title || "（文号待补）"))
+          + (g.meta.clause_no ? "　" + g.meta.clause_no : "")));
+        if (g.count > 1) headRow.appendChild(el("span", "dup-count", "命中 " + g.count + " 处"));
+        item.appendChild(headRow);
+        const pairs = g.hit.matched_words || [];
+        if (pairs.length) {
+          const words = pairs.map(function (p) {
+            return "「" + p[0] + "」↔「" + p[1] + "」";
+          }).join("、");
+          item.appendChild(el("p", "hit-words", "命中词对照：" + words));
+        }
+        const ev = el("div", "hit-evidence");
+        [["日期", (g.meta.date_kind || "日期") + " " + (g.meta.date || "——")],
+         ["效力", g.meta.validity || "——"],
+         ["层级", g.meta.level || "——"]].forEach(function (pair) {
+          const row = el("div", "ev-line");
+          row.appendChild(el("span", "ev-k", pair[0]));
+          row.appendChild(el("span", "ev-v", pair[1]));
+          ev.appendChild(row);
+        });
+        item.appendChild(ev);
+        if (g.meta.url) item.appendChild(onlineLink(g.meta.url));
+        list.appendChild(item);
+      });
+      s2.appendChild(list);
+    } else {
+      s2.appendChild(el("p", "sec-note", "· 未命中已收录的禁止性条款"));
+    }
+
+    /* ③ 材料缺项清单 */
+    const s3 = section("3", "材料缺项清单", "对照第①段命中的现行政策文件，列出建议核对、补齐的申报材料（清单为提示性质）。");
+    if (report.missing_items.length) {
+      const missList = el("ul", "missing-list");
+      report.missing_items.forEach(function (m) {
+        const meta = citationOf(m.citation, citations);
+        const item = el("li", "missing-item");
+        const body = el("div", "missing-body");
+        body.appendChild(el("p", "missing-name", m.name));
+        body.appendChild(el("p", "missing-basis", "依据：" + (m.note || "")));
+        if (hasRealDocNo(meta.doc_no) || meta.clause_no) {
+          body.appendChild(el("p", "missing-basis",
+            "出处：" + (hasRealDocNo(meta.doc_no) ? meta.doc_no : "（文号待补）")
+            + " " + (meta.clause_no || "")));
+        }
+        item.appendChild(body);
+        if (meta.url) item.appendChild(onlineLink(meta.url));
+        missList.appendChild(item);
+      });
+      s3.appendChild(missList);
+    } else {
+      s3.appendChild(el("p", "sec-note", "· 未识别到可列出的材料缺项"));
+    }
+
+    /* ④ 修改建议 */
+    const s4 = section("4", "修改建议", "以下为申报表述层面的改进建议（建议口吻，不做任何判定）。");
+    const adviceList = el("ul", "advice-list");
+    report.suggestions.forEach(function (a) {
+      const item = el("li", "advice-item");
+      item.appendChild(el("p", null, a.text));
+      adviceList.appendChild(item);
+    });
+    s4.appendChild(adviceList);
+
+    if (report.uncovered_sections && report.uncovered_sections.length) {
+      doc.appendChild(el("p", "sec-note online-warn",
+        "诚实声明——以下段未能可靠作答：" + report.uncovered_sections.join("、")));
+    }
+
+    /* 报告尾部：AI 生成标识＋免责声明（与离线版同位同义；纯文本视图内同样存在） */
+    const foot = el("footer", "report-foot");
+    foot.appendChild(el("p", "report-ai-note", "AI 生成标识：本报告由人工智能自动生成，仅供参考。"));
+    foot.appendChild(el("p", "report-disclaimer", "免责声明：" + (result.disclaimer || DISCLAIMER_TEXT)));
+    doc.appendChild(foot);
+
+    onlineReportBody.replaceChildren(doc);
   }
 
   async function submitOnlineCheck(description) {
@@ -932,14 +1175,45 @@
     runCheck();
   });
 
-  /* 复制报告文本（在线）：pre 块 textContent 原样复制，与页面所见逐字一致 */
+  /* 复制报告文本（在线）：始终复制 rendered_text 全文（含 AI 行＋免责声明），
+     与「查看纯文本」视图逐字一致；卡片视图只是同一内容的另一种呈现 */
   copyOnlineBtn.addEventListener("click", function () {
-    copyReportText(onlineReportPre.textContent, copyOnlineBtn);
+    copyReportText(onlineRawText || onlineReportPre.textContent, copyOnlineBtn);
   });
+
+  /* 纯文本/卡片切换 */
+  toggleOnlineBtn.addEventListener("click", function () {
+    setOnlineView(!onlineCardView);
+  });
+
+  /* 打印 / 导出 PDF：@media print 只保留在线报告内容 */
+  printOnlineBtn.addEventListener("click", function () {
+    window.print();
+  });
+
+  /* 按模板填写：只填入输入框（带空位 ____），不自动提交 */
+  function renderTemplates() {
+    TEMPLATES.forEach(function (t) {
+      const btn = el("button", "template-btn");
+      btn.type = "button";
+      btn.appendChild(el("span", "template-tag", t.tag));
+      btn.addEventListener("click", function () {
+        if (onlineInFlight || !analyzePanel.hidden) return;
+        input.value = t.text;
+        updateCharCount();
+        input.classList.remove("is-error");
+        setActiveCard(null);
+        setStatus("已按「" + t.tag + "」模板填入，请把 ____ 空位补上后点击「开始体检」。");
+        input.focus();
+      });
+      templateRow.appendChild(btn);
+    });
+  }
 
   /* 页脚只读提示：当前生效的体检服务地址（textContent 写入，不解析链接） */
   apiNote.textContent = "当前体检服务地址：" + apiBase;
 
   renderSamples();
+  renderTemplates();
   updateCharCount();
 })();
