@@ -202,3 +202,19 @@ def test_task_store_prepare_and_stage() -> None:
             break
         threading.Event().wait(0.05)
     assert store.get(task3)["result"] == {"ok": True}
+
+
+# ==================== 命中计划缓存 LRU ====================
+
+def test_plan_cache_bounded_and_hit_moves_to_end() -> None:
+    """计划缓存有上限（跳过 reset 的路径也不会无限膨胀）；命中把键挪到队尾。"""
+    from app.real_components import _PLAN_CACHE_MAX
+
+    rc = _components_with_fakes()
+    for i in range(_PLAN_CACHE_MAX + 3):
+        rc._plan(f"描述-{i}")  # noqa: SLF001 - 走真实插入路径验证收缩
+    assert len(rc._plans) == _PLAN_CACHE_MAX
+    assert "描述-0" not in rc._plans                  # 最旧的被淘汰
+    assert f"描述-{_PLAN_CACHE_MAX + 2}" in rc._plans  # 最新保留
+    rc._plan("描述-1")
+    assert list(rc._plans)[-1] == "描述-1"            # 命中挪到队尾

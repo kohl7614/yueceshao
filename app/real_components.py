@@ -536,6 +536,11 @@ def build_llm(config_path: Path | str = DEFAULT_CONFIG_PATH) -> QwenLLM | None:
     return QwenLLM(config)
 
 
+#: 命中计划缓存上限（LRU）：同一描述重复提交时检索段秒回；16 条约几十 MB
+#: 量级上限，防长驻进程内存缓慢膨胀（plan 内含候选块文本）。
+_PLAN_CACHE_MAX = 16
+
+
 def _now_iso() -> str:
     """本地时区 ISO 时间戳（预热状态记录用；与 app/tasks.py 口径一致）。"""
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
@@ -699,9 +704,14 @@ class RealComponents:
         with self._plan_lock:
             cached = self._plans.get(key)
             if cached is not None:
+                # LRU：命中挪到队尾（dict 没有 move_to_end，用 pop＋重插等价实现）
+                self._plans[key] = self._plans.pop(key)
                 return cached
             plan = self._compute_plan(key)
             self._plans[key] = plan
+            while len(self._plans) > _PLAN_CACHE_MAX:  # 防御性上限（正常由 reset 清空）
+                oldest = next(iter(self._plans))
+                self._plans.pop(oldest)
             return plan
 
     def _compute_plan(self, key: str) -> RetrievalPlan:
