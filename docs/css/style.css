@@ -1095,3 +1095,70 @@ main { max-width: 940px; margin: 0 auto; padding: 0 20px; }
   .report-sec[hidden] { display: block !important; }
   .online-report-pre { max-height: none; overflow: visible; }
 }
+
+/* ==================== PR-C 增量：在线卡片视图＋模板＋移动端修正 ==================== */
+
+/* 按模板填写（轻量输入引导：填空式，只填入不自动提交） */
+.templates { margin-top: 14px; }
+.template-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.template-btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 40px; padding: 8px 14px;
+  background: var(--paper); border: 1px dashed var(--line); border-radius: 999px;
+  font: inherit; font-size: 14px; color: var(--ink-soft); cursor: pointer;
+  transition: border-color .15s ease, background .15s ease;
+}
+.template-btn:hover { border-color: var(--seal); background: var(--seal-tint); color: var(--ink); }
+.template-btn:focus-visible { outline: 3px solid rgba(162, 51, 39, .3); outline-offset: 2px; }
+.template-btn .template-tag { color: var(--seal); font-weight: 600; }
+
+/* 在线卡片视图头部操作区 */
+.online-report-head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* 引用原文链接 */
+.policy-link {
+  display: inline-block; margin-top: 8px; font-size: 14px;
+  color: var(--seal); text-decoration: none; border-bottom: 1px solid currentColor;
+}
+.policy-link:hover { color: var(--ink); }
+.policy-link:focus-visible { outline: 3px solid rgba(162, 51, 39, .3); outline-offset: 2px; }
+.policy-summary { margin: 6px 0 0; color: var(--ink-soft); line-height: 1.7; overflow-wrap: anywhere; }
+.online-doc .policy-summary { font-size: 15px; }
+
+/* 确定度标签（在线卡片） */
+.conf-tag { font-size: 12.5px; color: var(--ink-faint); }
+
+/* 命中合并次数徽章（展示层去重的处数标注） */
+.dup-count {
+  font-size: 12.5px; color: var(--seal); font-weight: 600;
+  border: 1px solid currentColor; border-radius: 999px; padding: 2px 9px;
+}
+.hit-words { margin: 8px 0 0; font-size: 14.5px; color: var(--ink-soft); line-height: 1.7; }
+
+/* 降级／诚实声明警示条 */
+.online-warn { color: var(--seal); }
+
+/* 移动端修正（实测 375px：触控目标、小字号、页签滚动提示） */
+@media (max-width: 640px) {
+  .sample-card { min-height: 44px; align-items: center; }
+  .btn { min-height: 44px; }
+  .sample-card .sample-title, .form-hint, .sec-note { font-size: 14px; }
+  .report-tabs { position: relative; }
+  .report-tabs::after {
+    content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: 30px;
+    background: linear-gradient(to left, rgba(253, 251, 244, .95), rgba(253, 251, 244, 0));
+    pointer-events: none;
+  }
+  .template-btn { min-height: 44px; }
+  .online-report-head-actions { flex-direction: column; }
+  .online-report-head-actions .btn { width: 100%; }
+  .online-doc .policy-summary, .hit-words { font-size: 14.5px; }
+}
+
+/* 打印：只保留在线报告内容（卡片或纯文本，按当前视图）；操作按钮与页脚不入纸 */
+@media print {
+  .samples, .templates, .online-report-head-actions, .report-foot-actions,
+  .policy-link { display: none !important; }
+  .online-doc .report-sec[hidden] { display: block !important; }
+  .online-report-pre { max-height: none; overflow: visible; }
+}

@@ -50,6 +50,10 @@
           <p class="samples-label">试试示例<span class="mode-badge mode-offline">演示数据 · 离线报告</span></p>
           <div class="sample-row" id="sample-row"><!-- 由 js/app.js 渲染 --></div>
         </div>
+        <div class="templates" id="templates">
+          <p class="samples-label">按模板填写<span class="mode-badge mode-online">手输参考 · 填空后提交</span></p>
+          <div class="template-row" id="template-row"><!-- 由 js/app.js 渲染 --></div>
+        </div>
         <p class="form-hint">双模式说明：在上方输入框写入的描述将提交在线体检服务进行「真实分析」（描述内容会发送至体检服务）；下方「试试示例」为「演示数据」，点击示例即离线渲染对应报告，内容不出本机。</p>
       </form>
     </section>
@@ -66,14 +70,20 @@
       </div>
     </section>
 
-    <!-- 在线体检报告（真实分析结果：服务端 rendered_text 原样渲染，不增删改） -->
+    <!-- 在线体检报告（真实分析：默认卡片视图＝同一结果的另一种呈现；
+         「查看纯文本」切换到服务端 rendered_text 原样渲染，不增删改） -->
     <section class="online-report" id="online-report" hidden aria-label="在线体检报告">
       <div class="online-report-card">
         <div class="online-report-head">
           <p class="online-report-title">在线体检报告（真实分析）</p>
-          <button type="button" class="btn btn-ghost btn-copy" id="copy-online-btn">复制报告文本</button>
+          <div class="online-report-head-actions">
+            <button type="button" class="btn btn-ghost" id="toggle-online-btn" aria-pressed="false">查看纯文本</button>
+            <button type="button" class="btn btn-ghost btn-copy" id="copy-online-btn">复制报告文本</button>
+            <button type="button" class="btn btn-ghost btn-print" id="print-online-btn">打印 / 导出 PDF</button>
+          </div>
         </div>
-        <pre class="online-report-pre" id="online-report-pre" tabindex="0"></pre>
+        <div id="online-report-body"><!-- 卡片视图：由 js/app.js 渲染 --></div>
+        <pre class="online-report-pre" id="online-report-pre" tabindex="0" hidden></pre>
       </div>
     </section>
 
