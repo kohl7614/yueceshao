@@ -58,27 +58,32 @@
   const MAX_DESC_CHARS = 2000;
   /* 服务端阶段名 → 用户文案（与 app/real_components 的五个包装阶段一一对应；
      检索与规则比对是并行两回调的合并标签，见该文件注释） */
+  /* 服务端命中类型 → 用户白话（服务端枚举零改动，展示层映射；PR demo-plain-copy） */
+  const HIT_TYPE_PLAIN = {
+    "规则命中": "已对上关键词",
+    "疑似命中（建议对照原文）": "可能相关 · 建议核对",
+  };
   const STAGE_TEXT = {
     "解析": "正在解析项目描述…",
-    "检索与规则比对": "正在检索政策语料库并逐条比对负面清单…",
-    "蕴含复核": "大模型正在复核候选禁止条款…",
+    "检索与规则比对": "正在把您的描述和政策原文逐条比对…",
+    "蕴含复核": "AI 正在逐条确认是否真的相关…",
     "生成与校验": "正在生成报告并逐条校验引用…",
   };
   /* 真实阶段顺序（与服务端包装阶段一一对应；排队中全部置灰） */
   const STAGE_ORDER = [
     ["解析", "解析项目描述"],
-    ["检索与规则比对", "检索政策库 · 比对负面清单"],
-    ["蕴含复核", "大模型蕴含复核"],
+    ["检索与规则比对", "比对政策原文"],
+    ["蕴含复核", "AI 逐条确认"],
     ["生成与校验", "生成报告 · 校验引用"],
   ];
   /* 等待小知识：只讲可核对的事实与使用建议，不含任何编造数字 */
   const WAIT_TIPS = [
-    "第二步「检索与规则比对」最花时间：系统要把你的描述与 40 条候选条款逐对精读比对——宁可多等一会儿，不可漏报一条。",
-    "常见负面清单情形包括：变相购置车辆与办公用房、公厕等人居设施重建设轻管护、资金挪用于偿还旧债或平衡预算、产业园重建设轻运营等。",
+    "第二步最花时间：系统要把您的描述和政策原文逐条细读比对——宁可多等一会儿，不可漏掉一条。",
+    "常见的政策红线包括：变相购置车辆与办公用房、公厕等人居设施重建设轻管护、资金挪去还旧债或平衡预算、产业园重建设轻运营等。",
     "报告里每条提示都标注依据文号＋条款号——收到报告后建议逐条点开「原文」核对。",
-    "提示分两级：「明确适用」由规则直接命中，「建议人工确认」由大模型语义复核产生——请把核对精力重点放在后者。",
-    "写好项目描述的诀窍：说清建设内容、数量、资金用途和实施方式。越具体，检索越准。",
-    "语料没覆盖的问题，粤策哨会如实标注「未覆盖」——宁可少报，绝不编造依据。",
+    "提示分两级：字面直接对上的，和 AI 判断可能相关的——建议把核对精力重点放在后者。",
+    "写好项目描述的诀窍：说清建设内容、数量、资金用途和实施方式。越具体，查得越准。",
+    "政策库里没查到的问题，粤策哨会如实标注「未覆盖」——宁可少报，绝不编造依据。",
   ];
   let tipIndex = -1;
 
@@ -441,7 +446,7 @@
     s1.querySelector("h3").appendChild(el("span", "sec-no", "1"));
     s1.querySelector("h3").appendChild(document.createTextNode("适用政策清单"));
     s1.appendChild(el("p", "sec-note",
-      "按项目主题列出可能相关的政策文件与条款。时效状态取自政策语料库登记信息与政策文件清单；「申报已截止」指文件载明的受理窗口已过，仅作参考。"));
+      "按您的项目主题列出可能相关的政策文件与条款；「申报已截止」指文件上写的受理时间已过，仅作参考。点击「原文」可打开官网原文页。"));
     const policyList = el("ul", "policy-list");
     report.s1.forEach(function (p) {
       const item = el("li", "policy-item");
@@ -481,14 +486,14 @@
     s2h.appendChild(document.createTextNode("负面清单命中提示"));
     s2.appendChild(s2h);
     s2.appendChild(el("p", "sec-note",
-      "命中分两级：规则命中、疑似命中（建议对照原文）。每条命中左侧为材料原文里命中的那一句、右侧为条款原文摘录，两栏并排便于对照；高亮词＝触发命中的关键词，仅规则命中标注——疑似命中为语义提示、无字眼级定位，不高亮。依据文号、条款号与日期逐条附于对照区下方，条款原文摘录自知识库清洗文本、逐字核对。"));
+      "左边是您材料里的话，右边是政策原文摘录，标红词＝对上的关键词。每条附文号与原文链接，请点开逐条核对。以下提示仅供参考，不构成判定，请以政策原文和主管部门意见为准。"));
     const hitList = el("ol", "hit-list");
     report.s2.forEach(function (hit) {
       const isRule = hit.level === "rule";
       const item = el("li", "hit-item" + (isRule ? " is-rule" : " is-suspect"));
       const headRow = el("div", "hit-head");
       headRow.appendChild(el("span", "badge " + (isRule ? "badge-rule" : "badge-suspect"),
-        isRule ? "规则命中" : "疑似命中，建议对照原文"));
+        isRule ? "已对上关键词" : "可能相关 · 建议核对"));
       headRow.appendChild(el("span", "hit-title", hit.title));
       item.appendChild(headRow);
       item.appendChild(el("p", "hit-desc", hit.desc));
@@ -672,7 +677,7 @@
     const fill = document.getElementById("analyze-fill");
     const pct = document.getElementById("analyze-pct");
     const statusText = document.getElementById("analyze-status-text");
-    const stepTexts = ["正在解析项目描述", "正在扫描政策语料库", "正在进行负面清单比对", "正在汇总结果"];
+    const stepTexts = ["正在解析项目描述", "正在比对政策原文", "正在逐条比对政策红线", "正在汇总结果"];
     fill.style.width = "0%";
     pct.textContent = "0%";
     statusText.textContent = stepTexts[0];
@@ -948,7 +953,7 @@
 
     /* ① 适用政策清单 */
     const s1 = section("1", "适用政策清单",
-      "按项目主题列出可能相关的政策文件与条款，时效状态取自政策语料库登记信息；点击「原文」打开文件来源页。");
+      "按您的项目主题列出可能相关的政策文件与条款；点击「原文」打开官网原文页。");
     if (report.policy_items.length) {
       const list = el("ul", "policy-list");
       report.policy_items.forEach(function (p) {
@@ -974,13 +979,13 @@
       });
       s1.appendChild(list);
     } else {
-      s1.appendChild(el("p", "sec-note", "（未在演示语料库中识别到相关政策，不代表项目本身有问题）"));
+      s1.appendChild(el("p", "sec-note", "（政策库里未查到相关政策，不代表项目本身有问题）"));
     }
 
     /* ② 负面清单命中提示（展示层按 文号＋条款号＋命中类型 合并重复命中；
        完整逐条明细随时可切「查看纯文本」对照） */
     const s2 = section("2", "负面清单命中提示",
-      "命中分两级：规则命中、疑似命中（建议对照原文，非判定）。同一条款多处命中时合并为一条并标注处数；逐条完整明细请切换「查看纯文本」。");
+      "下方各条是您的描述对上的政策红线。同一条款多处对上时合并为一条并标注处数；逐条完整明细请切换「查看纯文本」。以下提示仅供参考，请以政策原文和主管部门意见为准。");
     if (report.negative_hits.length) {
       const grouped = [];
       const seen = {};
@@ -995,7 +1000,7 @@
       grouped.forEach(function (g) {
         const item = el("li", "hit-item is-rule");
         const headRow = el("div", "hit-head");
-        headRow.appendChild(el("span", "badge badge-rule", g.hit.hit_type || "规则命中"));
+        headRow.appendChild(el("span", "badge badge-rule", HIT_TYPE_PLAIN[g.hit.hit_type] || g.hit.hit_type));
         headRow.appendChild(el("span", "hit-title",
           (hasRealDocNo(g.meta.doc_no) ? g.meta.doc_no : (g.meta.title || "（文号待补）"))
           + (g.meta.clause_no ? "　" + g.meta.clause_no : "")));
