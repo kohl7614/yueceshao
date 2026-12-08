@@ -503,7 +503,10 @@
       const headRow = el("div", "policy-head");
       /* 空字段守卫：wenh 与 title 为空时不渲染空 span（C02 无文号条目
          文号以《标题》形式放在 wenh、title 为空，见 data.js） */
-      if (p.wenh) headRow.appendChild(el("span", "policy-wenhao", p.wenh));
+      if (p.wenh) {
+        headRow.appendChild(el("span", "policy-wenhao", p.wenh));
+        if (REGISTRY_URLS[p.wenh]) item.appendChild(onlineLink(REGISTRY_URLS[p.wenh]));
+      }
       if (p.title) headRow.appendChild(el("span", "policy-title", p.title));
       const pillClass = p.status === "valid" ? "pill-valid" : p.status === "deadline" ? "pill-deadline" : "pill-void";
       headRow.appendChild(el("span", "pill " + pillClass, p.statusLabel));
@@ -583,6 +586,12 @@
         row.appendChild(el("span", "ev-k", line.k));
         row.appendChild(el("span", "ev-v", line.v || "——"));
         ev.appendChild(row);
+        if (line.k === "依据文号" && REGISTRY_URLS[line.v]) {
+          const linkRow = el("div", "ev-line ev-link-row");
+          linkRow.appendChild(el("span", "ev-k", "原文"));
+          linkRow.appendChild(onlineLink(REGISTRY_URLS[line.v]));
+          ev.appendChild(linkRow);
+        }
       });
       item.appendChild(ev);
       if (hit.note) item.appendChild(el("p", "hit-note", "说明：" + hit.note));

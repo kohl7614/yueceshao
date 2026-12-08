@@ -38,6 +38,25 @@ const DATA_SOURCES = [
   "报告内容基准：datajs重策展基准-20261121（基准报告 C139/C83/C02，与活系统输出对齐）"
 ];
 
+/* 文号 → 官网原文链接（取自团队 registry 原文URL 字段，2026-12-08 实测导出；
+   静态演示卡片据此渲染「原文 ↗」链接。粤发办〔2018〕21号仅为条款引文内出处、
+   非独立引用文件，不入表。） */
+const REGISTRY_URLS = {
+  "财农〔2026〕10号": "https://czt.gd.gov.cn/tzgg/content/post_4877696.html",
+  "粤财农〔2026〕100号": "https://czt.gd.gov.cn/tzgg/content/post_4927251.html",
+  "粤财农〔2020〕106号": "https://czj.gz.gov.cn/zwgk/xczxzjzczl/zcfg/content/post_8546166.html",
+  "潮财农〔2026〕46号": "https://www.chaozhou.gov.cn/zwgk/szfgz/sczj/bmwj/content/post_4003927.html",
+  "蕉府〔2018〕26号": "https://www.jiaoling.gov.cn/zwgk/fggw/xzfwj/content/post_44360.html",
+  "龙府〔2026〕65号": "http://www.heyuan.gov.cn/zwgk/zcfg/bsgfxwj/content/post_712323.html",
+  "开府办〔2026〕12号": "http://www.kaiping.gov.cn/kpszfw/zwgk/fggw/gfxwj/content/post_3481117.html",
+  "龙府〔2026〕1号": "http://www.longmen.gov.cn/lmxrmzfmhwz/zwgk/zcwjk/xzfgfxwj/content/post_5745056.html",
+  "汕工信规字〔2026〕1号": "http://www.shanwei.gov.cn/shanwei/zwgk/jcxx/zcfg/dffg/content/post_1247873.html",
+  "惠市智发〔2026〕14号": "http://www.huizhou.gov.cn/zwgk/fggw/bmgfxwj/content/post_5835149.html",
+  "惠市工信〔2026〕115号": "http://www.huizhou.gov.cn/zwgk/fggw/bmgfxwj/content/post_5827009.html",
+  "惠府办〔2026〕1号": "http://www.huizhou.gov.cn/zfxxgkml/hzsrmzf/gzwj/gfxwj/content/post_5709039.html",
+  "发改体改规〔2025〕466号": "http://www.shanwei.gov.cn/shanwei/zwgk/jcxx/zcfg/gjfg/content/post_1142859.html",
+};
+
 /* ---------- 预置案例 ---------- */
 
 const PRESET_CASES = [
