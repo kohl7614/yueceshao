@@ -128,6 +128,56 @@
     { tag: "购置类（车辆/设备）", text: "我是某县某部门的后勤经办人员。为保障____工作需要，我单位计划以____方式（租赁或采购）配置车辆（设备）____台，预算约____万元，资金拟从____列支。车辆（设备）主要用于____，日常管理拟按____规定执行。请审核上述购置（租赁）方案。" },
   ];
 
+  /* ---------- 随机申报场景生成器 ----------
+     组合式生成：主体×资金渠道×项目主题×条目×金额，数百种组合；
+     主题池覆盖"干净建设内容"与"贴近红线情形"两类，命中与否交给真实管线判断——
+     生成器只造场景文本，不预置结论；文本不匹配任何预置案例，提交即走在线真实分析。 */
+  const RANDOM_SCENARIOS = [
+    { kind: "build", theme: "人居环境整治", items: ["新建农村公厕{n}座", "改造农户户厕{m}户", "配套建设粪污清运点2处", "购置吸污车1台", "安装垃圾转运箱6个"] },
+    { kind: "build", theme: "产业设施建设", items: ["新建育苗棚{n}座", "建设冷链仓储库1座", "改造包装车间{x}平米", "安装果蔬分拣线1条"] },
+    { kind: "build", theme: "村内道路等公益设施", items: ["硬化村内道路{n}公里（路面宽4.5米）", "安装太阳能路灯{m}盏", "配套建设排水沟{x}米", "增设错车道5处"] },
+    { kind: "build", theme: "农田水利设施", items: ["建设高标准农田{n}亩", "修复灌渠{x}米", "新建提灌站1座", "平整土地{m}亩"] },
+    { kind: "build", theme: "车辆与设备保障", items: ["以租赁方式配置商务车辆{n}台", "购置皮卡车辆1台用于下乡巡查", "购置拖拉机{m}台", "购置植保无人机{x}台"] },
+    { kind: "build", theme: "场所修缮改造", items: ["修缮村级办公用房{x}平米", "翻新村文化礼堂1座", "改造村卫生室{x}平米"] },
+    { kind: "funding", items: ["偿还此前修建冷链仓储库的借款{n}万元", "垫付前期道路工程款{m}万元", "向合作社成员发放{n}万元分红"] },
+    { kind: "funding", items: ["发放农户机耕作业补贴{n}万元", "发放种粮大户补贴{m}万元", "发放村级保洁员工资{x}万元"] },
+  ];
+  const RANDOM_SUBJECTS = [
+    { who: "我是某县某镇某村村委会经办人员", fund: "村级公益事业建设财政奖补资金", mode: "apply" },
+    { who: "我是某镇农民专业合作社的理事长", fund: "省级涉农专项资金", mode: "apply" },
+    { who: "我是某县农业农村局相关股室的业务经办人员", fund: "本部门管理的项目经费", mode: "draw" },
+    { who: "我是某村股份经济合作联合社的负责人", fund: "涉农资金统筹整合安排的建设资金", mode: "draw" },
+  ];
+  const RANDOM_AMOUNTS = [30, 50, 80, 120, 150, 200, 260];
+
+  function pickRandom(arr) {
+    return arr[Math.floor(Math.random() * arr.length)];
+  }
+  function buildRandomDescription() {
+    const subject = pickRandom(RANDOM_SUBJECTS);
+    const scenario = pickRandom(RANDOM_SCENARIOS);
+    const shuffled = scenario.items.slice().sort(function () { return Math.random() - 0.5; });
+    const chosen = shuffled.slice(0, 2 + Math.floor(Math.random() * 2)); /* 取 2–3 条 */
+    const filled = chosen.map(function (t) {
+      return t
+        .replace("{n}", String(pickRandom([2, 3, 5, 8, 10, 20])))
+        .replace("{m}", String(pickRandom([60, 100, 120, 200, 300])))
+        .replace("{x}", String(pickRandom([80, 150, 300, 500])));
+    });
+    const amount = pickRandom(RANDOM_AMOUNTS);
+    if (scenario.kind === "funding") {
+      return subject.who + "。现将以下资金安排事项申报审核：主要内容包括" + filled.join("、") +
+        "。事项涉及资金约" + amount + "万元，拟从" + subject.fund + "列支，专款专用。" +
+        "请审核上述资金安排方案。";
+    }
+    const money = subject.mode === "apply"
+      ? "项目总投资约" + amount + "万元，拟申请" + subject.fund + "予以支持"
+      : "项目总投资约" + amount + "万元，拟从" + subject.fund + "中列支";
+    return subject.who + "。现将" + scenario.theme + "项目申报如下：主要建设内容包括" +
+      filled.join("、") + "。" + money + "，资金主要用于上述建设内容的材料、施工与设备支出，专款专用。" +
+      "请审核上述" + scenario.theme + "方案。";
+  }
+
   /* ---------- 元素引用 ---------- */
   const form = document.getElementById("check-form");
   const input = document.getElementById("project-input");
@@ -1198,22 +1248,13 @@
 
   /* ---------- 随机生成项目描述 ---------- */
   randomBtn.addEventListener("click", function () {
-    let pool = PRESET_CASES;
-    if (activeCaseId && PRESET_CASES.length > 1) {
-      const others = PRESET_CASES.filter(function (c) { return c.id !== activeCaseId; });
-      /* 排除当前项后仅剩 1 条或为空时降级回全池，保证随机性/可用性（当前 3 条案例不会触发，纯防御） */
-      if (others.length > 1) pool = others;
-    }
-    if (!pool.length) {
-      setStatus("暂无可抽取的示例，请直接点击下方「试试示例」。", true);
-      return;
-    }
-    const c = pool[Math.floor(Math.random() * pool.length)];
-    input.value = c.inputText;
+    /* 随机生成走真实路径：组合式场景描述不匹配任何预置案例，
+       点击「开始体检」后按任意描述提交在线真实分析（约 3–4 分钟）。 */
+    input.value = buildRandomDescription();
     updateCharCount();
-    setActiveCard(c.id);
+    setActiveCard(null);
     input.classList.remove("is-error");
-    setStatus("已随机生成一份「" + c.tag + "」项目描述，点击「开始体检」查看报告。");
+    setStatus("已随机生成一份申报描述（与预置案例无关），点击「开始体检」进行真实分析，约 3–4 分钟。");
     input.focus();
   });
 
