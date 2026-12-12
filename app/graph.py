@@ -158,6 +158,18 @@ def _retry_feedback(issues: tuple[ValidationIssue, ...]) -> str:
     return ValidationReport(passed=False, issues=issues).feedback()
 
 
+def entail_retry_feedback(exc: Exception) -> str:
+    """蕴含复核解析失败后的重试反馈（图节点与提前调用共用同一份文案）。
+
+    两处必须逐字相同：反馈文本是「此前全部输出＋解析结果」的确定性函数，
+    提前发出的调用靠它对上图节点本来要走的那一轮，才谈得上原样回放。
+    """
+    return (
+        "上一版蕴含复核输出未通过校验，请按以下反馈修正后重新输出完整 JSON 数组：\n"
+        f"- {exc}"
+    )
+
+
 def build_checkup_graph(components: OrchestrationComponents) -> Any:
     """编译体检编排图（返回 CompiledGraph；``invoke({"description": ...})`` 触发）。"""
 
@@ -226,10 +238,7 @@ def build_checkup_graph(components: OrchestrationComponents) -> Any:
                 verdicts = parse_entailments(raw, allowed=allowed)
                 break
             except SchemaError as exc:
-                feedback = (
-                    "上一版蕴含复核输出未通过校验，请按以下反馈修正后重新输出完整 JSON 数组：\n"
-                    f"- {exc}"
-                )
+                feedback = entail_retry_feedback(exc)
             except Exception:  # noqa: BLE001 - 网络/key 异常不重试，退化为仅规则命中
                 logger.warning("LLM 蕴含复核失败，②段退化为仅规则命中", exc_info=True)
                 return {"entail_failed": True}
