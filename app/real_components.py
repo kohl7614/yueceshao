@@ -702,26 +702,29 @@ class RealComponents:
         """计算（或复用）一次描述的命中计划；加锁保证并发分支共享同一计划。"""
         state = self.ablation_state()
         signature = repr(state[0]) if state is not None else "default"
-        key = (description or "").strip() + "‖" + signature
+        text = (description or "").strip()
+        key = text + "‖" + signature
         with self._plan_lock:
             cached = self._plans.get(key)
             if cached is not None:
                 # LRU：命中挪到队尾（dict 没有 move_to_end，用 pop＋重插等价实现）
                 self._plans[key] = self._plans.pop(key)
                 return cached
-            plan = self._compute_plan(key)
+            # 缓存键只用来做键：送进检索与规则匹配的必须是描述原文。键尾的
+            # 「‖签名」一旦跟着进查询，重排分数就偏离 τ 的标定口径。
+            plan = self._compute_plan(text)
             self._plans[key] = plan
             while len(self._plans) > _PLAN_CACHE_MAX:  # 防御性上限（正常由 reset 清空）
                 oldest = next(iter(self._plans))
                 self._plans.pop(oldest)
             return plan
 
-    def _compute_plan(self, key: str) -> RetrievalPlan:
+    def _compute_plan(self, description: str) -> RetrievalPlan:
         """真正的计划计算（只在持锁期间调用，不自行读写缓存）。"""
         # 任务B：稠密检索与规则匹配经 gated 执行——开关关闭时真跳过（不编码/不扫库）
         # 并记 bypass；temporal_filter 在 _dense_retrieve_impl 内部选择检索器变体。
-        retrieval = self._dense_retrieve(key)
-        match = self._rule_match(key)
+        retrieval = self._dense_retrieve(description)
+        match = self._rule_match(description)
 
         hits: list[dict[str, Any]] = []
         # 同一 (文件序号, 条序号) 在真实索引里可能对应**多个不同原文的分块**（实测数千组），
