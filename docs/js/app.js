@@ -16,9 +16,10 @@
      优先级：URL 参数 ?api= ＞ localStorage（键 yueceshao_api_base）＞ 默认常量。
      只接受 http(s) URL（new URL 校验，非法值静默降级到下一级，防注入）；
      当前生效地址在页脚一行只读展示（textContent，不解析链接）。
-     默认本地 Mock：uvicorn app.main:app --port 8000；
-     生产值由组长在部署时提供（备案域名），改本行即可。 */
-  const API_BASE_DEFAULT = "http://127.0.0.1:8000";
+     默认值 ""＝同源（页面部署在 https://yueceshao.cn 时直接调本站 /api/*，
+     nginx 反代到 127.0.0.1:8000）；本地开发用 ?api= 或 localStorage 指向
+     http://127.0.0.1:8000（uvicorn app.main:app --port 8000）。 */
+  const API_BASE_DEFAULT = "";
   const API_BASE_STORAGE_KEY = "yueceshao_api_base";
 
   function sanitizeApiBase(raw) {
@@ -1164,7 +1165,7 @@
         body: JSON.stringify({ description: description })
       });
     } catch (err) {
-      showOnlineError("无法连接体检服务（" + apiBase + "）。请确认服务已启动；演示数据可点击下方「试试示例」离线查看。");
+      showOnlineError("无法连接体检服务（" + (apiBase || "本站同源") + "）。请确认服务已启动；演示数据可点击下方「试试示例」离线查看。");
       return;
     }
     if (res.status === 202) {
@@ -1328,7 +1329,7 @@
   }
 
   /* 页脚只读提示：当前生效的体检服务地址（textContent 写入，不解析链接） */
-  apiNote.textContent = "当前体检服务地址：" + apiBase;
+  apiNote.textContent = "当前体检服务地址：" + (apiBase || "本站同源（yueceshao.cn）");
 
   renderSamples();
   renderTemplates();
