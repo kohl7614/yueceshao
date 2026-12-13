@@ -109,7 +109,7 @@
 
   function updateWaitProgress() {
     const elapsed = Math.round((Date.now() - onlineStartedAt) / 1000);
-    const eta = 240; /* 与服务端 estimated_seconds 一致（2C4G 热态实测校准） */
+    const eta = 180; /* 与服务端 estimated_seconds 一致（2026-12-13 提速后实测校准） */
     const pct = Math.min(95, Math.floor(elapsed / eta * 100));
     onlineFill.style.width = pct + "%";
     onlinePct.textContent = pct + "%";
@@ -1259,12 +1259,12 @@
   /* ---------- 随机生成项目描述 ---------- */
   randomBtn.addEventListener("click", function () {
     /* 随机生成走真实路径：组合式场景描述不匹配任何预置案例，
-       点击「开始体检」后按任意描述提交在线真实分析（约 3–4 分钟）。 */
+       点击「开始体检」后按任意描述提交在线真实分析（约 3 分钟）。 */
     input.value = buildRandomDescription();
     updateCharCount();
     setActiveCard(null);
     input.classList.remove("is-error");
-    setStatus("已随机生成一份申报描述（与预置案例无关），点击「开始体检」进行真实分析，约 3–4 分钟。");
+    setStatus("已随机生成一份申报描述（与预置案例无关），点击「开始体检」进行真实分析，约 3 分钟。");
     input.focus();
   });
 

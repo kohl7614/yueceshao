@@ -115,8 +115,8 @@ def test_sentinel_failure_marks_task_failed() -> None:
 # ==================== 预计耗时提示 ====================
 
 def test_estimated_seconds_from_pipeline() -> None:
-    """管线自带 estimated_seconds 时如实透传（真实管线 240s＝2C4G 热态实测校准）。"""
-    assert RealCheckupPipeline.estimated_seconds == 240
+    """管线自带 estimated_seconds 时如实透传（真实管线 180s＝2026-12-13 提速后实测校准）。"""
+    assert RealCheckupPipeline.estimated_seconds == 180
 
     class _SlowStub(MockCheckupPipeline):
         estimated_seconds = 30
