@@ -164,15 +164,17 @@ class TestReplayEquivalence:
         components, _llm = _components()
 
         class FlakyFirst:
-            """首轮输出非法（reason 空串）→ 提前线程触发带反馈第二轮；第二轮记录
-            一份合法输出后停止（模拟「重试成功」，与图节点将要走的序列同形）。"""
+            """首轮输出含**不可挽救**的 verdict（枚举外且无别名，PR-C 挽救后仍拒收）
+            → 提前线程触发带反馈第二轮；第二轮记录一份合法输出后停止（模拟
+            「重试成功」，与图节点将要走的序列同形）。注意：不能用 reason 空串
+            作失败模式——PR-C 的逐条挽救会把空 reason 救回、不再触发重试。"""
             def extract(self, description: str) -> str:
                 from app.pipeline import MOCK_EXTRACTION_JSON
                 return MOCK_EXTRACTION_JSON
 
             def entail_review(self, description, hits, feedback=None):
                 if feedback is None:
-                    return '[{"citation": "[C1]", "verdict": "不蕴含", "reason": ""}]'
+                    return '[{"citation": "[C1]", "verdict": "天知道", "reason": "……"}]'
                 return '[{"citation": "[C1]", "verdict": "不蕴含", "reason": "描述未涉及禁止用途"}]'
 
             def generate(self, *args):  # pragma: no cover
