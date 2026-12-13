@@ -20,10 +20,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 # ---- 置信分级（手册 §4.8 口径，由确定性信号驱动，LLM 不自评）----
 CONFIDENCE_EXPLICIT = "明确适用"
@@ -41,6 +44,23 @@ ENTAILMENT_YES = "蕴含"
 ENTAILMENT_NO = "不蕴含"
 ENTAILMENT_UNSURE = "不确定"
 VALID_ENTAILMENTS = frozenset({ENTAILMENT_YES, ENTAILMENT_NO, ENTAILMENT_UNSURE})
+
+# ---- 蕴含结论别名归一（逐条挽救，PR-C）：只收语义等价或更保守的映射 ----
+_ENTAIL_VERDICT_ALIASES: dict[str, str] = {
+    "不相关": ENTAILMENT_NO,
+    "无关": ENTAILMENT_NO,
+    "与条款无关": ENTAILMENT_NO,
+    "不涉及": ENTAILMENT_NO,
+    "无法判断": ENTAILMENT_UNSURE,
+    "信息不足": ENTAILMENT_UNSURE,
+    "不清楚": ENTAILMENT_UNSURE,
+    "拿不准": ENTAILMENT_UNSURE,
+    "相关": ENTAILMENT_UNSURE,   # 「相关」≠ 蕴含——保守归不确定，不进②段疑似命中
+    "有关": ENTAILMENT_UNSURE,
+}
+_ENTAIL_REASON_PLACEHOLDER = (
+    "模型未给出该条的复核依据；本条结论仅供参考，建议人工对照条款原文核对。"
+)
 
 # ---- 主体类型（A3：只作重排信号，不用于过滤）----
 VALID_SUBJECT_TYPES = frozenset({"村集体经济组织", "农民专业合作社", "强村公司", "其他"})
@@ -351,22 +371,60 @@ def parse_extraction(raw: str) -> QueryExtraction:
 
 
 def parse_entailments(raw: str, allowed: Collection[str] = ()) -> tuple[EntailmentVerdict, ...]:
-    """解析负面复核段 LLM 输出（JSON → EntailmentVerdict 元组，逐条校验）。"""
+    """解析负面复核段 LLM 输出（JSON → EntailmentVerdict 元组，逐条校验＋逐条挽救）。
+
+    逐条挽救（2026-12 提速序列 PR-C）：整批作废的代价是全部复核条目重来
+    （一次 LLM 调用约半分钟），而线上实测的失败模式集中在两类**可确定性修复**
+    的表层偏差——verdict 写成枚举外的近义说法（如「不相关」）、reason 空串。
+    规则：
+
+    - **verdict 别名归一**：只收语义等价或**更保守**的映射（无关类→不蕴含、
+      拿不准类→不确定）；表外取值一律丢弃该条，不猜；
+    - **reason 空串** → 补占位说明（该字段只过防线、不进②段渲染）；
+    - **引用标记非法／禁语／文号** → 丢弃该条（防线不放松，不做字符串级放行）；
+    - **非空数组但全部救不回** → 仍抛 ``SchemaError``——让图节点的带反馈重试
+      与「复核未完成」诚实标注照常生效；JSON 级失败同样整批抛（没有可挽救对象）。
+    """
     try:
         data = json.loads(_strip_json_fences(raw))
     except json.JSONDecodeError as exc:
         raise SchemaError(f"parse_entailments：JSON 解析失败——{exc}") from exc
     if not isinstance(data, list):
         raise SchemaError(f"parse_entailments：顶层需要 JSON 数组，收到 {type(data).__name__}")
-    verdicts = []
+    verdicts: list[EntailmentVerdict] = []
+    dropped = 0
+    first_issue = ""
     for i, item in enumerate(data, 1):
         if not isinstance(item, dict):
-            raise SchemaError(f"parse_entailments[{i}]：需要 JSON 对象")
-        verdicts.append(EntailmentVerdict(
-            citation=str(item.get("citation") or ""),
-            verdict=str(item.get("verdict") or ""),
-            reason=str(item.get("reason") or ""),
-        ).validate(allowed))
+            dropped += 1
+            first_issue = first_issue or f"第 {i} 条不是 JSON 对象"
+            continue
+        verdict_raw = str(item.get("verdict") or "").strip()
+        verdict = (
+            verdict_raw if verdict_raw in VALID_ENTAILMENTS
+            else _ENTAIL_VERDICT_ALIASES.get(verdict_raw)
+        )
+        reason = str(item.get("reason") or "").strip() or _ENTAIL_REASON_PLACEHOLDER
+        citation = str(item.get("citation") or "")
+        if verdict is None:
+            dropped += 1
+            first_issue = first_issue or f"第 {i} 条结论「{verdict_raw}」不在枚举内"
+            continue
+        try:
+            verdicts.append(EntailmentVerdict(
+                citation=citation, verdict=verdict, reason=reason,
+            ).validate(allowed))
+        except SchemaError as exc:
+            dropped += 1
+            first_issue = first_issue or f"第 {i} 条：{exc}"
+            continue
+    if dropped:
+        logger.warning(
+            "蕴含复核逐条挽救：丢弃 %d/%d 条（%s）", dropped, len(data),
+            first_issue or "未知原因")
+    if not verdicts and data:
+        raise SchemaError(
+            f"parse_entailments：{len(data)} 条复核全部无法挽救（{first_issue}）")
     return tuple(verdicts)
 
 
