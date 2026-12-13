@@ -49,13 +49,13 @@ import re
 import threading
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from dataclasses import replace as _dc_replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from app.graph import OrchestrationComponents, build_checkup_graph
+from app.graph import OrchestrationComponents, build_checkup_graph, entail_retry_feedback
 from app.pipeline import (
     MOCK_ENTAILMENT_JSON,
     MOCK_EXTRACTION_JSON,
@@ -75,7 +75,14 @@ from gen.prompts import (
     NEGATIVE_ENTAILMENT_USER_TEMPLATE,
     render_prompt,
 )
-from gen.schema import HIT_RULE, NegativeHit
+from gen.schema import (
+    HIT_RULE,
+    NegativeHit,
+    SchemaError,
+    parse_entailments,
+    sanitize_entailment_text,
+)
+from gen.validator import MAX_RETRIES
 from rag.chunker import zh_number_to_int
 from rag.retriever import DenseRetriever, Hit, RetrievalResult
 from rules.engine import MatchResult, NegRuleMatcher, RuleHit
@@ -366,6 +373,7 @@ class QwenLLM:
         self._api_key = api_key
         self._env_path = Path(env_path)
         self._client = client
+        self._client_lock = threading.Lock()
 
     @property
     def api_key(self) -> str:
@@ -384,11 +392,17 @@ class QwenLLM:
 
     @property
     def client(self) -> Any:
-        """懒创建的 OpenAI 兼容客户端。"""
-        if self._client is None:
-            from openai import OpenAI  # 延迟导入：骨架阶段不联网、CI 不初始化
+        """懒创建的 OpenAI 兼容客户端。
 
-            self._client = OpenAI(api_key=self.api_key, base_url=self.base_url)
+        加锁：抽取与提前发出的蕴含复核可能并发首用，不锁会各自建一个客户端
+        （结果无害，但白占连接）。
+        """
+        if self._client is None:
+            with self._client_lock:
+                if self._client is None:
+                    from openai import OpenAI  # 延迟导入：骨架阶段不联网、CI 不初始化
+
+                    self._client = OpenAI(api_key=self.api_key, base_url=self.base_url)
         return self._client
 
     def complete(self, system_prompt: str, user_prompt: str) -> str:
@@ -540,6 +554,41 @@ def build_llm(config_path: Path | str = DEFAULT_CONFIG_PATH) -> QwenLLM | None:
 #: 量级上限，防长驻进程内存缓慢膨胀（plan 内含候选块文本）。
 _PLAN_CACHE_MAX = 16
 
+#: 蕴含复核的提示词与引用白名单由「载体清单（标记＋效力＋原文）＋本次全部标记」
+#: 决定；这两样逐项相同，提前发出的调用才与图节点自己要发的那次逐字相同。
+_ENTAIL_REPLAY_WAIT = 300.0
+"""图节点等提前调用出结果的上限（秒）：覆盖「至多三次调用＋重试」的常态；
+超时即放弃回放改现调——只为防网络挂死拖住请求，常态下不会走到。"""
+
+
+@dataclass
+class _EntailReplay:
+    """一次描述的蕴含复核 LLM 调用回放记录（检索开跑前提前发出的调用所产出）。
+
+    ``attempts``：反馈文本（``None``＝首轮）→ 模型原始输出。键用反馈文本而不是
+    轮次号——反馈是「此前全部输出＋解析结果」的确定性函数，反馈对得上，说明此前
+    的调用序列与图节点本来要走的那条逐字相同，回放才成立；对不上就不回放、改现调。
+    """
+
+    signature: tuple
+    carriers: tuple[dict[str, Any], ...]
+    attempts: dict[str | None, str] = field(default_factory=dict)
+    done: threading.Event = field(default_factory=threading.Event)
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def record(self, feedback: str | None, raw: str) -> None:
+        with self.lock:
+            self.attempts[feedback] = raw
+
+    def replay(self, feedback: str | None) -> str | None:
+        """取与该反馈对应的那次调用结果；还没出结果就等提前调用结束再取一次。"""
+        with self.lock:
+            if feedback in self.attempts:
+                return self.attempts[feedback]
+        self.done.wait(_ENTAIL_REPLAY_WAIT)
+        with self.lock:
+            return self.attempts.get(feedback)
+
 
 def _now_iso() -> str:
     """本地时区 ISO 时间戳（预热状态记录用；与 app/tasks.py 口径一致）。"""
@@ -602,6 +651,10 @@ class RealComponents:
         # 「QwenLLM」或「MockLLM」——runner 据此输出诚实的 pipeline 文案（勿删）。
         self.llm_backend = type(self._llm).__name__
         self._plans: dict[str, RetrievalPlan] = {}
+        # 蕴含复核的提前调用记录（键与命中计划相同）；单独一把锁——它会被请求线程、
+        # 图线程与提前调用线程三方读写，且不能与持锁跑完整检索的 _plan_lock 互等。
+        self._entail_replays: dict[str, _EntailReplay] = {}
+        self._entail_lock = threading.Lock()
         # 图的 retrieve 与 rule_scan 两个分支是**并发执行**的（LangGraph 线程池）。
         # 没有这把锁时两路会各自算一遍命中计划：既重复跑一次模型编码，
         # 更严重的是两路可能拿到不同批的标记（[Cn] 编号不一致 → ②段引用错位）。
@@ -698,12 +751,17 @@ class RealComponents:
             r for r in self._matcher.store.valid_records() if is_g01g11_carrier(r)]
         return dedup_carriers(records)
 
+    @staticmethod
+    def _plan_key(description: str, state: tuple[AblationSwitches, SwitchTrace] | None) -> str:
+        """计划缓存键：描述＋消融签名（评测/消融换开关自动换键）。"""
+        signature = repr(state[0]) if state is not None else "default"
+        return (description or "").strip() + "‖" + signature
+
     def _plan(self, description: str) -> RetrievalPlan:
         """计算（或复用）一次描述的命中计划；加锁保证并发分支共享同一计划。"""
         state = self.ablation_state()
-        signature = repr(state[0]) if state is not None else "default"
+        key = self._plan_key(description, state)
         text = (description or "").strip()
-        key = text + "‖" + signature
         with self._plan_lock:
             cached = self._plans.get(key)
             if cached is not None:
@@ -725,7 +783,16 @@ class RealComponents:
         # 并记 bypass；temporal_filter 在 _dense_retrieve_impl 内部选择检索器变体。
         retrieval = self._dense_retrieve(description)
         match = self._rule_match(description)
+        plan = self._assemble_plan(description, retrieval, match)
+        logger.info(
+            "命中计划：[%d 块稠密 + %d 条规则 + %d 项 G01-G11 载体]；%s",
+            len(retrieval.hits), len(match.hits), len(plan.carrier_hits), retrieval.summary())
+        return plan
 
+    def _assemble_plan(
+        self, description: str, retrieval: RetrievalResult, match: MatchResult,
+    ) -> RetrievalPlan:
+        """由「稠密命中＋规则命中」分配标记并组装计划（纯计算，不触发检索）。"""
         hits: list[dict[str, Any]] = []
         # 同一 (文件序号, 条序号) 在真实索引里可能对应**多个不同原文的分块**（实测数千组），
         # 因此不能只留一个标记——复用时必须挑「原文确实覆盖该规则条款」的那块（issue #52）。
@@ -808,10 +875,94 @@ class RealComponents:
             retrieval=retrieval,
             carrier_hits=tuple(carrier_hits),
         )
-        logger.info(
-            "命中计划：[%d 块稠密 + %d 条规则 + %d 项 G01-G11 载体]；%s",
-            len(retrieval.hits), len(match.hits), len(carrier_hits), retrieval.summary())
         return plan
+
+    # —— 蕴含复核提前发出（与检索并行）——
+    @staticmethod
+    def _entail_signature(plan: RetrievalPlan) -> tuple:
+        """蕴含复核提示词与引用白名单的决定因素：载体清单（标记＋效力＋原文）＋全部标记。
+
+        预判计划与最终计划的这个签名逐项相同，提前发出的那次调用才与图节点本来要
+        发的那次逐字相同（提示词相同、引用白名单相同 → 解析与重试序列也相同）。
+        """
+        carriers = tuple(
+            (hit["chunk_id"], hit["metadata"].get("validity") or "时效不明", str(hit["text"]))
+            for hit in plan.carrier_hits)
+        return carriers, frozenset(hit["chunk_id"] for hit in plan.hits)
+
+    def _expected_dense_count(self) -> int:
+        """过质量门时稠密命中有几块（＝``top_k_out``）；未装重排时退回检索器的 top_k。"""
+        runner = getattr(self._retriever, "_gate_runner", None)
+        if runner is not None:
+            return int(runner.config.top_k_out)
+        hybrid = getattr(self._retriever, "_hybrid", None)
+        if hybrid is not None:
+            return int(hybrid.config.top_k)
+        return int(getattr(getattr(self._retriever, "config", None), "top_k", 0) or 0)
+
+    def _provisional_plan(self, description: str) -> RetrievalPlan:
+        """按「稠密恰好取满、且没有规则条款被稠密块覆盖」预判的标记分配。
+
+        载体标记排在稠密标记与规则命中标记之后，本来要等重排出结果才定得下来——
+        而重排正是最耗时的一段。绝大多数请求过质量门时稠密恰为 ``top_k_out`` 块，
+        据此提前分配；检索完成后再逐项核对（见 :meth:`_entail_impl`）。
+        """
+        blank = RetrievalResult(query=description, hits=tuple(
+            Hit(chunk_id=f"provisional-{index}", text="", score=0.0, distance=1.0, metadata={})
+            for index in range(self._expected_dense_count())))
+        return self._assemble_plan(description, blank, self._rule_match(description))
+
+    def prime(self, description: str) -> None:
+        """检索开跑前先把蕴含复核的 LLM 调用发出去，让它与检索、重排并行。
+
+        蕴含复核只吃「描述＋G01-G11 载体清单」，不依赖检索结果，却一直排在检索
+        之后串行执行（约半分钟，带反馈重试时更久）。这里按预判标记提前发出同一次
+        调用并逐轮记录输出；图节点跑到蕴含复核时，标记对得上就直接回放。预判与
+        最终计划不一致时提前发出的那份作废、节点照旧现调——所以提示词、解析口径
+        与重试序列都不因此改变，只是把等待挪到了检索背后。
+        """
+        text = (description or "").strip()
+        if not text:
+            return
+        state = self.ablation_state()
+        if state is not None and not state[0].is_enabled("entail_review"):
+            return  # 开关关闭时图节点拿到的是空复核结果，不必提前调用
+        key = self._plan_key(text, state)
+        with self._entail_lock:
+            if key in self._entail_replays:
+                return  # 同一描述已提前发过（含重复提交命中记录）
+            provisional = self._provisional_plan(text)
+            replay = _EntailReplay(
+                signature=self._entail_signature(provisional), carriers=provisional.carrier_hits)
+            self._entail_replays[key] = replay
+            while len(self._entail_replays) > _PLAN_CACHE_MAX:
+                self._entail_replays.pop(next(iter(self._entail_replays)))
+        threading.Thread(
+            target=self._run_entail_replay, args=(text, replay),
+            name="entail-replay", daemon=True).start()
+        logger.info(
+            "蕴含复核提前发出：载体 %d 项（与检索并行；标记待检索完成后核对）",
+            len(replay.carriers))
+
+    def _run_entail_replay(self, description: str, replay: _EntailReplay) -> None:
+        """提前调用线程体：按图节点同样的口径调用、解析、带反馈重试，逐轮记录输出。"""
+        allowed = replay.signature[1]
+        feedback: str | None = None
+        try:
+            for _ in range(MAX_RETRIES + 1):
+                raw = self._llm.entail_review(description, replay.carriers, feedback)
+                replay.record(feedback, raw)
+                try:
+                    parse_entailments(sanitize_entailment_text(raw), allowed=allowed)
+                except SchemaError as exc:
+                    feedback = entail_retry_feedback(exc)
+                    continue
+                return
+            logger.warning("蕴含复核提前调用重试耗尽（记录保留，图节点各轮按反馈回放）")
+        except Exception:  # noqa: BLE001 - 提前调用失败不影响体检：图节点会现调
+            logger.warning("蕴含复核提前调用未完成（图节点将现调）", exc_info=True)
+        finally:
+            replay.done.set()
 
     # —— 编排图回调 ——
     def retrieve(self, description: str, extraction: Any) -> tuple[dict[str, Any], ...]:
@@ -853,9 +1004,23 @@ class RealComponents:
         两者不等价：若某载体的条款已被稠密检索或规则命中覆盖，适配器会复用它已有的标记、
         不再追加新块，于是它不会以 origin=negative-list 出现在 hits 里——只按 hits 过滤就会把它
         静默漏掉（issue #48）。故这里显式取计划里的载体全集。
+
+        若 :meth:`prime` 已为这条描述提前发出调用，且最终计划的标记与预判逐项一致，
+        直接回放那一轮的输出（与现调逐字等价）；否则现调。
         """
-        return self._llm.entail_review(
-            description, self._plan(description).carrier_hits, feedback)
+        plan = self._plan(description)
+        replay = self._entail_replays.get(self._plan_key(description, self.ablation_state()))
+        if replay is not None and replay.signature == self._entail_signature(plan):
+            waited = time.monotonic()
+            raw = replay.replay(feedback)
+            if raw is not None:
+                logger.info("蕴含复核回放提前发出的调用（本轮等待 %.1f 秒）",
+                            time.monotonic() - waited)
+                return raw
+            logger.warning("提前发出的蕴含复核记录不含本轮，改现调")
+        elif replay is not None:
+            logger.info("预判标记与最终命中计划不一致，蕴含复核改现调")
+        return self._llm.entail_review(description, plan.carrier_hits, feedback)
 
     def _generate(
         self,
@@ -901,9 +1066,11 @@ class RealComponents:
         return self._plan(description).retrieval.summary()
 
     def reset_plans(self) -> None:
-        """清空命中计划缓存（每次 pipeline.run 前调用，避免跨描述复用）。"""
+        """清空命中计划缓存与蕴含复核提前调用记录（预热前调用；run 不再整体清空，见 #125）。"""
         with self._plan_lock:
             self._plans.clear()
+        with self._entail_lock:
+            self._entail_replays.clear()
 
 
 class RealCheckupPipeline:
@@ -989,6 +1156,10 @@ class RealCheckupPipeline:
         if progress_cb is not None:
             set_stage_listener(progress_cb)
         try:
+            # 蕴含复核不依赖检索结果：先把它发出去，与检索、重排并行（见 prime）。
+            prime = getattr(self.components, "prime", None)
+            if callable(prime):
+                prime(description)
             graph = build_checkup_graph(self.components.components())
             state = self.components.ablation_state()
             if state is not None:
