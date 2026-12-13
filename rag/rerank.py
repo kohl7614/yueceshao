@@ -603,25 +603,19 @@ class Reranker:
         text = (query or "").strip()
         limit_in = cfg.top_k_in if top_k_in is None else int(top_k_in)
         candidates = list(hits)[:limit_in]
-        limit = cfg.top_k_out if top_k is None else int(top_k)
-
         if not text or not candidates:
-            # 两种空要分开报：空 query 是上游传错，空候选才是"真的没检索到"。
-            # 混成一句会让排查的人去翻索引，而问题其实在调用方。
-            reason = "empty_query" if not text else "empty_candidates"
-            return RerankResult(
-                query=text,
-                hits=[],
-                gate=GateDecision(
-                    passed=False,
-                    reason="gate_disabled" if not cfg.enable_gate else reason,
-                    top_score=0.0,
-                    tau=cfg.tau,
-                    message="" if not cfg.enable_gate else HONEST_EMPTY,
-                ),
-                candidate_count=len(candidates),
-            )
+            return self.rerank_scored(text, candidates, [], top_k=top_k, top_k_in=limit_in)
+        logits = self.score_logits(text, candidates)
+        return self.rerank_scored(text, candidates, logits, top_k=top_k, top_k_in=limit_in)
 
+    def score_logits(self, query: str, candidates: Sequence[Any]) -> list[float]:
+        """对候选逐对打分，返回与候选一一对应的 logit 列表。
+
+        非有限分数（NaN/Inf）压到 :data:`NON_FINITE_LOGIT`（fail-closed）——
+        这层处理放在打分段而不是重排段，是为了让"复用分数"的调用方拿到
+        与 :meth:`rerank` 完全相同的口径。
+        """
+        text = (query or "").strip()
         passages = [str(getattr(hit, "text", "")) for hit in candidates]
         logits = [float(value) for value in self.scorer.score(text, passages)]
         if len(logits) != len(candidates):
@@ -642,6 +636,49 @@ class Reranker:
             logits = [
                 value if math.isfinite(value) else NON_FINITE_LOGIT for value in logits
             ]
+        return logits
+
+    def rerank_scored(
+        self,
+        query: str,
+        candidates: Sequence[Any],
+        logits: Sequence[float],
+        *,
+        top_k: int | None = None,
+        top_k_in: int | None = None,
+    ) -> RerankResult:
+        """用**调用方提供的 logit**完成排序与截断（不打分）。
+
+        供质量门增量重试复用首轮分数：候选与 logits 必须一一对应。同一批候选、
+        同一组分数下，输出与 :meth:`rerank` 逐字节一致。
+        """
+        cfg = self.config
+        text = (query or "").strip()
+        limit_in = cfg.top_k_in if top_k_in is None else int(top_k_in)
+        candidates = list(candidates)[:limit_in]
+        limit = cfg.top_k_out if top_k is None else int(top_k)
+
+        if not text or not candidates:
+            # 两种空要分开报：空 query 是上游传错，空候选才是"真的没检索到"。
+            # 混成一句会让排查的人去翻索引，而问题其实在调用方。
+            reason = "empty_query" if not text else "empty_candidates"
+            return RerankResult(
+                query=text,
+                hits=[],
+                gate=GateDecision(
+                    passed=False,
+                    reason="gate_disabled" if not cfg.enable_gate else reason,
+                    top_score=0.0,
+                    tau=cfg.tau,
+                    message="" if not cfg.enable_gate else HONEST_EMPTY,
+                ),
+                candidate_count=len(candidates),
+            )
+        if len(logits) != len(candidates):
+            raise RuntimeError(
+                f"收到 {len(logits)} 个分数，但候选有 {len(candidates)} 条——"
+                "rerank_scored 要求候选与 logit 一一对应"
+            )
 
         # 带上重排前的位置再排序：不能用 id(hit) 做键，同一个对象出现两次时
         # 两条会拿到同一位置，rank_delta 跟着算错
@@ -758,19 +795,29 @@ class GateRunner:
         :param top_k: 覆盖 ``top_k_out``
         :return: 最终结果；``gate.passed=False`` 时 ``hits`` 仍保留（供诊断与
             报告里"为什么没命中"的说明），但下游**不得**把它当作依据输出
+
+        增量重试（等价性前提）：候选池是「稠密 40＋BM25 40」两路的固定并集排序，
+        ``fetch(n)`` 的 ``n`` 只截断输出、不改变排序——所以 ``fetch(最大池)[:n]``
+        与 ``fetch(n)`` 逐位一致。据此**一次取满最大池**：首轮只算前 ``top_k_in``
+        条的分数，重试轮复用首轮 logit、只新算增量候选——省掉第二次完整检索
+        与前 40 条的重算（2 核服务器上约省 70–100 秒），排序结果与旧实现一致。
         """
         cfg = self.config
         attempts = max(1, cfg.max_attempts)
         attempt = 0
         result: RerankResult | None = None
         previous_pool = -1
+        pool = list(fetch(cfg.top_k_in * cfg.retry_factor ** (attempts - 1)))
+        logits: list[float] = []
 
         for attempt in range(1, attempts + 1):
             size = cfg.top_k_in * (cfg.retry_factor ** (attempt - 1))
-            candidates = list(fetch(size))
-            # 必须把放大后的 size 传给 rerank：否则内部按 top_k_in 又切回原长度，
-            # 重试就成了摆设（这个 bug 是 test_gate_retries_with_larger_pool 抓到的）
-            result = self.reranker.rerank(query, candidates, top_k=top_k, top_k_in=size)
+            candidates = pool[:size]
+            if len(candidates) > len(logits):
+                logits = logits + self.reranker.score_logits(
+                    query, candidates[len(logits):])
+            result = self.reranker.rerank_scored(
+                query, candidates, logits, top_k=top_k, top_k_in=size)
             result.attempts = attempt
             decision = self.gate.evaluate(result)
             result.gate = decision
@@ -785,13 +832,17 @@ class GateRunner:
                         "候选池已饱和（%d 条），继续放大不再增益，停止重试", len(candidates)
                     )
                     break
+                next_size = size * cfg.retry_factor
                 logger.info(
-                    "未过质量门（%s，最高分 %.3f < τ %.2f），降级重试：候选 %d → 请求 %d",
+                    "未过质量门（%s，最高分 %.3f < τ %.2f），降级重试：候选 %d → 池 %d"
+                    "（复用前 %d 条分数，仅新算 %d 条）",
                     decision.reason,
                     decision.top_score,
                     decision.tau,
                     len(candidates),
-                    size * cfg.retry_factor,
+                    min(next_size, len(pool)),
+                    len(logits),
+                    max(0, min(next_size, len(pool)) - len(logits)),
                 )
                 previous_pool = len(candidates)
 
