@@ -456,7 +456,8 @@ def test_gate_passes_on_first_attempt_without_retry() -> None:
     )
     result = runner.run("联农带农", fetch)
 
-    assert fetched == [40], "一次取满最大池（top_k_in 10 × retry_factor² = 40）；首轮过门不再取第二次"
+    # 一次取满最大池（top_k_in 10 × retry_factor² = 40）；首轮过门不再取第二次
+    assert fetched == [40]
     assert result.attempts == 1
     assert result.gate.passed
 
