@@ -398,7 +398,8 @@ def test_gate_retries_with_larger_pool() -> None:
     """不过门时放大候选池重试（降级路径），且时效条件不受影响。
 
     这里用"候选池越大才出现的块"来模拟：第一次 40 条里没有能答的，
-    放大到 80 条才出现高分块。
+    放大到 80 条才出现高分块。增量实现下 fetch 一次取满最大池
+    （top_k_in × retry_factor^(max_attempts-1) = 80），重试轮只新算增量候选。
     """
     weak = [make_hit(f"9-{index:04d}", "无关内容") for index in range(40)]
     strong = make_hit("1-0001", "联农带农机制考核")
@@ -417,7 +418,7 @@ def test_gate_retries_with_larger_pool() -> None:
 
     result = runner.run("联农带农怎么考核", fetch)
 
-    assert fetched == [40, 80], "重试必须放大候选池"
+    assert fetched == [80], "候选池一次取满（融合排序与 limit 无关，前 40 条逐位一致）"
     assert result.attempts == 2
     assert result.gate.passed
     assert result.hits[0].chunk_id == "1-0001"
@@ -455,7 +456,7 @@ def test_gate_passes_on_first_attempt_without_retry() -> None:
     )
     result = runner.run("联农带农", fetch)
 
-    assert fetched == [10]
+    assert fetched == [40], "一次取满最大池（top_k_in 10 × retry_factor² = 40）；首轮过门不再取第二次"
     assert result.attempts == 1
     assert result.gate.passed
 
@@ -488,7 +489,11 @@ def test_gate_runner_summary_reports_gate_state() -> None:
 
 
 def test_retry_stops_when_candidate_pool_is_saturated(caplog: pytest.LogCaptureFixture) -> None:
-    """候选池比请求数小时，再放大也是重复喂同一批，应尽早停手。"""
+    """候选池比请求数小时，再放大也是重复喂同一批，应尽早停手。
+
+    增量实现下 fetch 只发生一次（请求最大池 4×2²=16）；第二轮发现候选数
+    没超过首轮就停，不再打分。
+    """
     config = RerankerConfig(top_k_in=4, tau=0.99, max_attempts=3, retry_factor=2)
     requested: list[int] = []
 
@@ -501,7 +506,7 @@ def test_retry_stops_when_candidate_pool_is_saturated(caplog: pytest.LogCaptureF
         result = runner.run("查询", fetch)
 
     assert not result.gate.passed
-    assert len(requested) == 2, "第二轮发现池子没变大就该停，不必跑满 max_attempts"
+    assert requested == [16], "一次取满最大池；饱和判定移到第二轮的候选数比较"
     assert "饱和" in caplog.text
 
 
