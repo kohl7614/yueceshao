@@ -7,9 +7,9 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![RAG](https://img.shields.io/badge/RAG-Rule%20Engine-1F4E79)](https://github.com/kohl7614/yueceshao)
 
-[在线演示](https://kohl7614.github.io/yueceshao/) · [项目状态](#项目状态) · [核心设计](#核心设计) · [架构](#架构) · [快速开始](#快速开始)
+[在线服务](https://yueceshao.cn/) · [GitHub Pages 演示](https://kohl7614.github.io/yueceshao/) · [项目状态](#项目状态) · [核心设计](#核心设计) · [架构](#架构) · [快速开始](#快速开始)
 
-> **项目状态：在研，预计 2027 年 7 月结项。** 当前仓库包含已经落地的规则引擎、检索、引用校验、评测、FastAPI 服务和静态演示；在线服务、小程序与真实用户试点仍在迭代。政策原文、向量索引、模型权重和评测数据不在本仓库中。
+> **项目状态：在研，预计 2027 年 7 月结项。** 线上服务已部署在 [yueceshao.cn](https://yueceshao.cn/)（GitHub Pages 保留静态演示）；当前仓库包含规则引擎、检索、引用校验、评测、FastAPI 服务和静态演示；小程序与真实用户试点仍在迭代。政策原文、向量索引、模型权重和评测数据不在本仓库中。
 >
 > **免责声明：** 本系统只输出申报前自查辅助参考，**不构成合规判定**；任何报告都不代表“项目可以申报”。请以政策法规原文及主管部门意见为准。系统不输出“该项目合规 / 可以申报”类结论。
 
@@ -102,14 +102,18 @@
 | 检索管线 | 已落地 | BM25 / 稠密检索、RRF、Cross-Encoder 重排、时效过滤、质量门 |
 | 生成与引用 | 已落地 | 四段式 schema、标记式引用、确定性校验、免责声明注入 |
 | 评测 | 已落地 | 142 例审计题集、消融开关、逐案例运行记录 |
-| FastAPI 服务 | 开发 / 部署中 | `/api/checkup` 异步任务、`/api/tasks/{id}` 轮询、健康检查 |
+| FastAPI 服务 | 已部署，持续迭代 | 线上入口 yueceshao.cn；`/api/checkup` 异步任务、`/api/tasks/{id}` 轮询、健康检查 |
 | 小程序 / 真实试点 | 规划 / 开发中 | 计划在结项前继续推进 |
 
 本项目是广东财经大学大数据与人工智能学院 **2026–2027 学年“双百工程”科技发明制作 B 类** 项目，并已作为学校“挑战杯”参赛项目推进；预计 **2027 年 7 月** 结项。
 
 ## 快速开始
 
-### 看静态演示（零依赖）
+### 在线体验
+
+打开 [yueceshao.cn](https://yueceshao.cn/)；后端健康状态可从 `GET /health` 查看。
+
+### 离线静态演示（零依赖）
 
 直接打开 `docs/index.html`，或启动一个本地静态服务器：
 
@@ -120,7 +124,7 @@ python3 -m http.server 8080 -d docs
 # 浏览器打开 http://localhost:8080
 ```
 
-也可以先看 [GitHub Pages 演示](https://kohl7614.github.io/yueceshao/)。
+GitHub Pages 演示保留在 [kohl7614.github.io/yueceshao](https://kohl7614.github.io/yueceshao/)，可作为静态备用入口。
 
 ### 运行测试
 
