@@ -51,6 +51,14 @@ python -m scripts.verify_index --config config.json --expected-count 20099 --sam
 
 模型权重从上游模型仓获取，部署时按 `model.safetensors` 的 SHA-256 核对；完整值、字节数和本地观察路径见 [`assets-manifest.json`](assets-manifest.json)。模型权重约 3.2GB，**不要提交到 GitHub 普通仓库**：会把仓库体积和 clone 成本推到不可接受的程度，而且模型本身有可复现的上游来源。
 
+### 服务器核对（2026-12-18）
+
+已通过只读 SSH 核对：
+
+- 服务器上 embedding / reranker 的 `model.safetensors` SHA-256 与本地一致；
+- 服务器上索引的 5 个 segment 文件 SHA-256 与本地构建快照一致；
+- 服务器上的 `chroma.sqlite3` SHA-256 与本地快照不同：它是运行中的可变数据库，线上查询/写入会改变其内容，不应当拿它当不可变产物校验值。可校验的是 segment 文件、模型权重和 `/health` 的 `index_chunks`。
+
 ## 为什么不让数据仓“全包”
 
 `yueceshao-data` 的职责是**可审计的语料与评测数据**；向量索引是由“数据版本 + 切块器 + embedding 模型”共同生成的**派生产物**，模型权重则是外部依赖。把它们一起放进 Git 会混合三类不同生命周期的东西，也会让数据仓失去“小、可审阅、可 clone”的性质。当前做法是把它们分开，并用清单把三者钉在同一组版本上。

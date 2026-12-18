@@ -74,7 +74,8 @@
       "local_embedding_count": 20099,
       "online_health_index_chunks": 20099,
       "online_health_url": "https://yueceshao.cn/health"
-    }
+    },
+    "files_note": "SHA-256 values are for the local build snapshot; server chroma.sqlite3 is a mutable runtime database and is listed separately."
   },
   "models": {
     "embedding": {
@@ -103,5 +104,14 @@
     "model_weights": "Do not commit; reference source model IDs and verify the weight SHA-256 at deploy time.",
     "index": "Derived artifact; rebuild from a pinned data commit + code commit; never commit .chroma/.",
     "secrets": "API keys are environment variables and never enter any repository."
+  },
+  "server_verification": {
+    "checked_at": "2026-12-18T20:40:00+08:00",
+    "method": "read-only SSH (sha256sum); online health endpoint",
+    "server_path": "/opt/yueceshao",
+    "index_segment_files_match_local_build": true,
+    "model_weight_files_match_local": true,
+    "server_chroma_sqlite_sha256": "70e741b277c4b14d546aef259112a5d7797751a55f280b660f8bb304cfdb0ee2",
+    "note": "The server chroma.sqlite3 differs from the local snapshot because it is the live mutable Chroma database; the segment files and both model weight files match the local hashes."
   }
 }
