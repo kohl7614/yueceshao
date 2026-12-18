@@ -6,6 +6,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![RAG](https://img.shields.io/badge/RAG-Rule%20Engine-1F4E79)](https://github.com/kohl7614/yueceshao)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [在线服务](https://yueceshao.cn/) · [GitHub Pages 演示](https://kohl7614.github.io/yueceshao/) · [项目状态](#项目状态) · [资产清单](docs/DATA_ASSETS.md) · [核心设计](#核心设计) · [架构](#架构) · [快速开始](#快速开始)
 
@@ -156,6 +157,7 @@ yueceshao/
 ├── scripts/          # 索引核验、评测辅助脚本
 ├── tests/            # pytest 测试
 ├── docs/             # 静态演示与设计/部署文档
+├── LICENSE           # MIT 许可证
 ├── README.md         # 对外展示（本文件）
 ├── docs/DEVELOPMENT.md  # 内部开发规范与协作流程
 ├── config.example.json
@@ -166,7 +168,17 @@ yueceshao/
 
 ## 团队与许可
 
-**项目团队**：广东财经大学 · 大数据与人工智能学院 · “双百工程”科技发明制作 B 类项目组  
-**项目负责人**：杨宇翔（[@kohl7614](https://github.com/kohl7614)）
+**项目团队**：广东财经大学 · 大数据与人工智能学院 · “双百工程”科技发明制作 B 类项目组
 
-项目仍在研，暂未声明开源许可证；如需复用、合作或复现实验数据，请先联系项目负责人。内部开发规范、Git 流程与 AI 协作约定见 [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md)。
+团队成员（点击头像进入 GitHub 主页）：
+
+<table>
+<tr>
+<td align="center"><a href="https://github.com/kohl7614"><img src="https://github.com/kohl7614.png?size=120" width="80" height="80" alt="kohl7614"></a><br><a href="https://github.com/kohl7614"><b>杨宇翔</b></a><br><sub>项目负责人</sub></td>
+<td align="center"><a href="https://github.com/Xzj0202"><img src="https://github.com/Xzj0202.png?size=120" width="80" height="80" alt="Xzj0202"></a><br><a href="https://github.com/Xzj0202"><b>Xzj0202</b></a><br><sub>团队成员</sub></td>
+<td align="center"><a href="https://github.com/kelier1"><img src="https://github.com/kelier1.png?size=120" width="80" height="80" alt="kelier1"></a><br><a href="https://github.com/kelier1"><b>kelier1</b></a><br><sub>团队成员</sub></td>
+<td align="center"><a href="https://github.com/magic-42"><img src="https://github.com/magic-42.png?size=120" width="80" height="80" alt="magic-42"></a><br><a href="https://github.com/magic-42"><b>magic-42</b></a><br><sub>团队成员</sub></td>
+</tr>
+</table>
+
+代码部分采用 [MIT License](LICENSE)。政策语料、评测数据、向量索引和模型权重按前述数据仓与部署环境管理，不随代码仓库分发。内部开发规范、Git 流程与 AI 协作约定见 [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md)。

@@ -41,6 +41,7 @@
 
 ```
 yueceshao/
+├── LICENSE              # MIT
 ├── README.md            # 对外展示
 ├── docs/DEVELOPMENT.md  # 内部开发文档（本文件）
 ├── docs/DATA_ASSETS.md  # 数据、索引与模型资产清单
@@ -97,8 +98,10 @@ yueceshao/
 
 ## License
 
-MIT（待 owner 确认）。
+MIT；见根目录 [LICENSE](../LICENSE)。
 
 ## 团队
 
 广东财经大学 · 大数据与人工智能学院 · "双百工程"科技发明制作 B 类项目组。
+
+项目负责人：杨宇翔（[@kohl7614](https://github.com/kohl7614)）；团队成员：[@Xzj0202](https://github.com/Xzj0202)、[@kelier1](https://github.com/kelier1)、[@magic-42](https://github.com/magic-42)。
