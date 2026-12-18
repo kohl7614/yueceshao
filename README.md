@@ -174,7 +174,7 @@ yueceshao/
 
 <table>
 <tr>
-<td align="center"><a href="https://github.com/kohl7614"><img src="https://github.com/kohl7614.png?size=120" width="80" height="80" alt="kohl7614"></a><br><a href="https://github.com/kohl7614"><b>杨宇翔</b></a><br><sub>项目负责人</sub></td>
+<td align="center"><a href="https://github.com/kohl7614"><img src="https://github.com/kohl7614.png?size=120" width="80" height="80" alt="kohl7614"></a><br><a href="https://github.com/kohl7614"><b>kohl7614</b></a><br><sub>项目负责人</sub></td>
 <td align="center"><a href="https://github.com/Xzj0202"><img src="https://github.com/Xzj0202.png?size=120" width="80" height="80" alt="Xzj0202"></a><br><a href="https://github.com/Xzj0202"><b>Xzj0202</b></a><br><sub>团队成员</sub></td>
 <td align="center"><a href="https://github.com/kelier1"><img src="https://github.com/kelier1.png?size=120" width="80" height="80" alt="kelier1"></a><br><a href="https://github.com/kelier1"><b>kelier1</b></a><br><sub>团队成员</sub></td>
 <td align="center"><a href="https://github.com/magic-42"><img src="https://github.com/magic-42.png?size=120" width="80" height="80" alt="magic-42"></a><br><a href="https://github.com/magic-42"><b>magic-42</b></a><br><sub>团队成员</sub></td>
