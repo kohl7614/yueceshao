@@ -43,6 +43,8 @@
 yueceshao/
 ├── README.md            # 对外展示
 ├── docs/DEVELOPMENT.md  # 内部开发文档（本文件）
+├── docs/DATA_ASSETS.md  # 数据、索引与模型资产清单
+├── docs/assets-manifest.json # 资产版本/位置/SHA-256 机器可读清单
 ├── docs/协作规范.md      # git 协作流程（协作者直推分支→PR→owner 合并）
 ├── docs/AI协作开发规范.md # AI 写码·AI 预审·人终审的质量流程
 ├── rag/                 # ✅ 检索管线：loader→chunker→indexer→retriever→hybrid→rerank
