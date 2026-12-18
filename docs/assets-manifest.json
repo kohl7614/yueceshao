@@ -1,0 +1,117 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-18T20:33:58+08:00",
+  "description": "Asset provenance and checksums for yueceshao. Large binaries are intentionally kept out of Git.",
+  "code_repository": {
+    "url": "https://github.com/kohl7614/yueceshao",
+    "code_base_commit": "2b0ce39f6719292e89d66d5c9915bcbd592ce911",
+    "code_base_commit_note": "origin/main when this manifest was generated; manifest is a docs-only addition"
+  },
+  "data_repository": {
+    "url": "https://github.com/kohl7614/yueceshao-data",
+    "visibility": "private",
+    "commit_used_to_build_index": "9b05544af86d3d94bfe7fe0f0cd39ff2a2add6c4",
+    "latest_commit_checked": "cf585759e2f965c471faa091c741e5862f2fd39d",
+    "latest_commit_checked_at": "2026-12-18",
+    "contents": [
+      "policy source snapshots",
+      "cleaned policy text",
+      "registry",
+      "clause/rules source",
+      "audit-derived evaluation cases"
+    ],
+    "large_artifacts_not_in_repository": [
+      "vector index",
+      "model weights"
+    ]
+  },
+  "index": {
+    "collection": "yueceshao_clauses",
+    "collection_id": "e539c40a-478d-4898-aa70-7762e65be270",
+    "embedding_count": 20099,
+    "policy_document_count_indexed": 718,
+    "dimension": 1024,
+    "embedding_model": "Qwen/Qwen3-Embedding-0.6B",
+    "build": {
+      "date": "2026-11-08",
+      "data_commit": "9b05544af86d3d94bfe7fe0f0cd39ff2a2add6c4",
+      "rag_code_commit": "f7f703207bed23bb41f0c7e2c84907864843529d",
+      "documented_in": "docs/rag-index-rebuild-20261107.md"
+    },
+    "locations": {
+      "local_build_path": ".chroma/",
+      "server_path": "/opt/yueceshao/yueceshao/.chroma/"
+    },
+    "total_bytes": 209400452,
+    "files": {
+      "ce2e07d3-4984-4137-bf74-6a9154897202/data_level0.bin": {
+        "bytes": 82347840,
+        "sha256": "b122691b503a165e96e223c9148e3065d2036520113f8cedacefa8825c41a3dd"
+      },
+      "ce2e07d3-4984-4137-bf74-6a9154897202/header.bin": {
+        "bytes": 100,
+        "sha256": "e639c83f36f1ce891963228a0ac2b06c963a8713eb4ca323cd40c9ff5d08a60d"
+      },
+      "ce2e07d3-4984-4137-bf74-6a9154897202/index_metadata.pickle": {
+        "bytes": 695148,
+        "sha256": "3553a8bf6a98436cf45cb8014627c14e26a707b7c2e6602d88ec0c2e474dd2a9"
+      },
+      "ce2e07d3-4984-4137-bf74-6a9154897202/length.bin": {
+        "bytes": 77760,
+        "sha256": "ae7d30768c8c8455cf7333c9249bdf2384af4e4f963a49c9c7cc0244dc977534"
+      },
+      "ce2e07d3-4984-4137-bf74-6a9154897202/link_lists.bin": {
+        "bytes": 167860,
+        "sha256": "7cb53a973e0fcf2fbb3876af4db4c696a2d523ae485105c6ef4bbfd38ad51ef4"
+      },
+      "chroma.sqlite3": {
+        "bytes": 126111744,
+        "sha256": "648c4d5dfa49cb2c2b8ac90a3f1cd9efa510c8c7acd33abff07c9018b68085bb"
+      }
+    },
+    "last_verified": {
+      "date": "2026-12-18",
+      "local_embedding_count": 20099,
+      "online_health_index_chunks": 20099,
+      "online_health_url": "https://yueceshao.cn/health"
+    },
+    "files_note": "SHA-256 values are for the local build snapshot; server chroma.sqlite3 is a mutable runtime database and is listed separately."
+  },
+  "models": {
+    "embedding": {
+      "model": "Qwen/Qwen3-Embedding-0.6B",
+      "source": "ModelScope",
+      "source_url": "https://modelscope.cn/models/Qwen/Qwen3-Embedding-0.6B",
+      "server_path": "/opt/yueceshao/models/Qwen3-Embedding-0.6B",
+      "local_observed_path": "yueceshao-real-adapter/models/Qwen3-Embedding-0.6B/model.safetensors",
+      "weight_file": "model.safetensors",
+      "weight_bytes": 1191586416,
+      "weight_sha256": "0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd"
+    },
+    "reranker": {
+      "model": "BAAI/bge-reranker-v2-m3",
+      "source": "Hugging Face",
+      "source_url": "https://huggingface.co/BAAI/bge-reranker-v2-m3",
+      "server_path": "/opt/yueceshao/yueceshao/models/bge-reranker-v2-m3",
+      "local_observed_path": "05_项目代码/yueceshao-dev/models/bge-reranker-v2-m3/model.safetensors",
+      "weight_file": "model.safetensors",
+      "weight_bytes": 2271071852,
+      "weight_sha256": "d9e3e081faff1eefb84019509b2f5558fd74c1a05a2c7db22f74174fcedb5286"
+    }
+  },
+  "storage_policy": {
+    "large_artifacts_in_git": false,
+    "model_weights": "Do not commit; reference source model IDs and verify the weight SHA-256 at deploy time.",
+    "index": "Derived artifact; rebuild from a pinned data commit + code commit; never commit .chroma/.",
+    "secrets": "API keys are environment variables and never enter any repository."
+  },
+  "server_verification": {
+    "checked_at": "2026-12-18T20:40:00+08:00",
+    "method": "read-only SSH (sha256sum); online health endpoint",
+    "server_path": "/opt/yueceshao",
+    "index_segment_files_match_local_build": true,
+    "model_weight_files_match_local": true,
+    "server_chroma_sqlite_sha256": "70e741b277c4b14d546aef259112a5d7797751a55f280b660f8bb304cfdb0ee2",
+    "note": "The server chroma.sqlite3 differs from the local snapshot because it is the live mutable Chroma database; the segment files and both model weight files match the local hashes."
+  }
+}
