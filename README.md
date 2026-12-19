@@ -1,16 +1,16 @@
-# 粤策哨 · 县域涉农申报材料合规校验与修订智能助手
+# Agri Compliance RAG · 县域涉农申报材料合规校验与修订智能助手
 
 > **基于负面清单规则引擎 + RAG 的涉农资金申报“申报前体检”工具。只提示，不判定。**
 
-[![CI](https://github.com/kohl7614/yueceshao/actions/workflows/ci.yml/badge.svg)](https://github.com/kohl7614/yueceshao/actions/workflows/ci.yml)
+[![CI](https://github.com/kohl7614/agri-compliance-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/kohl7614/agri-compliance-rag/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![RAG](https://img.shields.io/badge/RAG-Rule%20Engine-1F4E79)](https://github.com/kohl7614/yueceshao)
+[![RAG](https://img.shields.io/badge/RAG-Rule%20Engine-1F4E79)](https://github.com/kohl7614/agri-compliance-rag)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[在线服务](https://yueceshao.cn/) · [GitHub Pages 演示](https://kohl7614.github.io/yueceshao/) · [项目状态](#项目状态) · [资产清单](docs/DATA_ASSETS.md) · [核心设计](#核心设计) · [架构](#架构) · [快速开始](#快速开始)
+[在线服务](https://yueceshao.cn/) · [GitHub Pages 演示](https://kohl7614.github.io/agri-compliance-rag/) · [项目状态](#项目状态) · [资产清单](docs/DATA_ASSETS.md) · [核心设计](#核心设计) · [架构](#架构) · [快速开始](#快速开始)
 
-> **项目状态：在研，预计 2027 年 7 月结项。** 线上服务已部署在 [yueceshao.cn](https://yueceshao.cn/)（GitHub Pages 保留静态演示）；当前仓库包含规则引擎、检索、引用校验、评测、FastAPI 服务和静态演示；小程序与真实用户试点仍在迭代。政策原文、评测数据等数据资产保存在独立的私有数据仓 [kohl7614/yueceshao-data](https://github.com/kohl7614/yueceshao-data)（需授权访问）；向量索引与模型权重由部署环境单独维护，不进入代码仓库；具体版本、路径和 SHA-256 见 [数据与模型资产清单](docs/DATA_ASSETS.md)。
+> **项目状态：在研，预计 2027 年 7 月结项。** 线上服务已部署在 [yueceshao.cn](https://yueceshao.cn/)（GitHub Pages 保留静态演示）；当前仓库包含规则引擎、检索、引用校验、评测、FastAPI 服务和静态演示；小程序与真实用户试点仍在迭代。政策原文、评测数据等数据资产保存在独立的私有数据仓 [kohl7614/agri-compliance-rag-data](https://github.com/kohl7614/agri-compliance-rag-data)（需授权访问）；向量索引与模型权重由部署环境单独维护，不进入代码仓库；具体版本、路径和 SHA-256 见 [数据与模型资产清单](docs/DATA_ASSETS.md)。
 >
 > **免责声明：** 本系统只输出申报前自查辅助参考，**不构成合规判定**；任何报告都不代表“项目可以申报”。请以政策法规原文及主管部门意见为准。系统不输出“该项目合规 / 可以申报”类结论。
 
@@ -25,7 +25,7 @@
 3. 申报材料缺项漏项，需要多轮补正；
 4. 容易误触涉农资金负面清单，带来申报风险。
 
-粤策哨把这件事界定为 **“申报前政策适配与负面清单风险提示”**，输出一份四段式体检报告：
+Agri Compliance RAG 把这件事界定为 **“申报前政策适配与负面清单风险提示”**，输出一份四段式体检报告：
 
 | 段落 | 输出内容 |
 |---|---|
@@ -119,13 +119,13 @@
 直接打开 `docs/index.html`，或启动一个本地静态服务器：
 
 ```bash
-git clone https://github.com/kohl7614/yueceshao.git
-cd yueceshao
+git clone https://github.com/kohl7614/agri-compliance-rag.git
+cd agri-compliance-rag
 python3 -m http.server 8080 -d docs
 # 浏览器打开 http://localhost:8080
 ```
 
-GitHub Pages 演示保留在 [kohl7614.github.io/yueceshao](https://kohl7614.github.io/yueceshao/)，可作为静态备用入口。
+GitHub Pages 演示保留在 [kohl7614.github.io/agri-compliance-rag](https://kohl7614.github.io/agri-compliance-rag/)，可作为静态备用入口。
 
 ### 运行测试
 
@@ -138,7 +138,7 @@ CI 运行 pytest；部分真实数据与在线推理相关用例需要额外配�
 
 ### 启动 API 服务
 
-API 需要本地或部署环境中的政策索引、embedding / reranker 模型和 LLM API key；政策与评测数据由私有数据仓 [kohl7614/yueceshao-data](https://github.com/kohl7614/yueceshao-data) 管理，密钥不进入仓库。部署步骤见 [`docs/部署指南-20261121.md`](docs/部署指南-20261121.md)。核心入口为：
+API 需要本地或部署环境中的政策索引、embedding / reranker 模型和 LLM API key；政策与评测数据由私有数据仓 [kohl7614/agri-compliance-rag-data](https://github.com/kohl7614/agri-compliance-rag-data) 管理，密钥不进入仓库。部署步骤见 [`docs/部署指南-20261121.md`](docs/部署指南-20261121.md)。核心入口为：
 
 ```bash
 # 配置与数据落位后
@@ -148,7 +148,7 @@ uvicorn app.real_main:create_real_app --factory --host 127.0.0.1 --port 8000
 ## 目录结构
 
 ```text
-yueceshao/
+agri-compliance-rag/
 ├── rag/              # 检索管线：loader → chunker → indexer → retriever → hybrid → rerank
 ├── rules/            # 负面清单规则库与确定性匹配引擎
 ├── gen/              # 提示词 / 四段式 schema / 标记式引用 / 确定性校验
@@ -164,7 +164,7 @@ yueceshao/
 └── requirements.txt
 ```
 
-政策语料、评测数据等数据资产由私有数据仓 [kohl7614/yueceshao-data](https://github.com/kohl7614/yueceshao-data) 管理；向量索引与模型权重按部署环境配置，API key 不进入任何仓库。本代码仓库只保留代码、示例配置和必要的短摘录。资产版本、校验值与部署位置见 [数据与模型资产清单](docs/DATA_ASSETS.md)。
+政策语料、评测数据等数据资产由私有数据仓 [kohl7614/agri-compliance-rag-data](https://github.com/kohl7614/agri-compliance-rag-data) 管理；向量索引与模型权重按部署环境配置，API key 不进入任何仓库。本代码仓库只保留代码、示例配置和必要的短摘录。资产版本、校验值与部署位置见 [数据与模型资产清单](docs/DATA_ASSETS.md)。
 
 ## 团队与许可
 
